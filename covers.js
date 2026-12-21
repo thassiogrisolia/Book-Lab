@@ -1,5 +1,5 @@
 /** Cover discovery for a private, user-initiated library. No photographs are transmitted. */
-import { normalizeISBN } from './data.js?v=0.5';
+import { normalizeISBN } from './data.js?v=0.7.0';
 
 const text = x => x == null ? '' : String(x).trim();
 const norm = x => text(x).normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim();
@@ -334,7 +334,7 @@ async function localOCR(file,{signal,onProgress}={}){
       let worker=null,bitmap=null;
       try{
         tell('progress','Carregando reconhecimento local (português e inglês)…');
-        worker=await Tesseract.createWorker(['por','eng'],1,{workerPath:'https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/worker.min.js',corePath:'https://cdn.jsdelivr.net/npm/tesseract.js-core@5.1.1',langPath:'https://tessdata.projectnaptha.com/4.0.0_best_int',cacheMethod:'none',logger:x=>{if(x?.status==='recognizing text')tell('progress','Reconhecendo texto da capa… '+Math.round((x.progress||0)*100)+'%');}});
+        worker=await Tesseract.createWorker(['por','eng'],1,{workerPath:'https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/worker.min.js',corePath:'https://cdn.jsdelivr.net/npm/tesseract.js-core@5.1.1',langPath:'https://tessdata.projectnaptha.com/4.0.0_best_int',cacheMethod:'none',logger:x=>{if(x?.status==='recognizing text')tell('progress','Reconhecendo texto da imagem… '+Math.round((x.progress||0)*100)+'%');}});
         bitmap=await createImageBitmap(e.data.file);
         const factor=Math.min(1,1400/Math.max(bitmap.width,bitmap.height)),w=Math.max(1,Math.round(bitmap.width*factor)),h=Math.max(1,Math.round(bitmap.height*factor));
         const canvas=document.createElement('canvas'),ctx=canvas.getContext('2d');let best={text:'',confidence:0,score:0};
@@ -363,6 +363,10 @@ async function localOCR(file,{signal,onProgress}={}){
     frame.srcdoc='<!doctype html><meta name="referrer" content="no-referrer"><meta http-equiv="Content-Security-Policy" content="default-src &apos;none&apos;; script-src &apos;unsafe-inline&apos; &apos;wasm-unsafe-eval&apos; https://cdn.jsdelivr.net blob:; worker-src blob: https://cdn.jsdelivr.net; connect-src https://cdn.jsdelivr.net https://tessdata.projectnaptha.com blob:; img-src data: blob:; base-uri &apos;none&apos;; form-action &apos;none&apos;"><script src="https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js"><\/script><script>('+script.toString()+')();<\/script>';
     document.body.append(frame);
   });
+}
+export async function recognizeBibliography(file,options={}){
+  if(!file||!/^image\/(?:jpeg|png|webp|avif|gif)$/i.test(file.type)||file.size>12*1024*1024)throw new Error('Selecione uma imagem de ficha válida.');
+  return localOCR(file,options);
 }
 export async function recognizeCover(file,options={}){
   if(!file||!/^image\/(?:jpeg|png|webp|avif|gif)$/i.test(file.type)||file.size>12*1024*1024)throw new Error('Escolha uma imagem JPEG, PNG ou WebP de até 12 MB.');
