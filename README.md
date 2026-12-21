@@ -58,7 +58,7 @@ Biblioteca pessoal: catálogo, prateleiras, revisão de exemplares e organizaç�
 
 ## Como funciona a sincronização
 
-- Não há envio automático que possa sobrescrever mudanças concorrentes.
+- Há sincronização automática de mudanças locais e monitoramento do manifesto remoto autorizado. Alterações salvas são agrupadas por 20 segundos; envios automáticos completos são espaçados por pelo menos 90 segundos (180 segundos para snapshots de 8 MiB ou maiores). Não aplica restauração automática enquanto uma ficha estiver aberta, durante operações ou quando houver alterações locais conflitantes.
 - A lixeira conserva fichas no próprio snapshot; a contagem interna do manifesto inclui fichas na lixeira, ao contrário da interface. Importações em modo mesclagem preservam a decisão local de excluir ou restaurar fichas existentes. Não há expurgo automático ou eliminação de versões históricas.
 - Cada envio usa compressão gzip (quando disponível e menor), SHA-256 e partes de
   até 512 KiB, até 96 MiB por catálogo não comprimido. Cada parte cabe no limite do
@@ -141,3 +141,10 @@ nunca publicar o JSON/CSV privado, HTML com fotos ou chaves administrativas.
 - Detecta margens claras ou transparentes uniformes quando o navegador permite ler os pixels da imagem. Preserva a proporção da arte, sem substituir a imagem de origem.
 - Caso a imagem esteja protegida por CORS ou o recorte automático seja inconclusivo, abra a ficha e acesse **Ajustar enquadramento da capa**. Use **Remover laterais**, ajuste as quatro margens ou retorne à imagem original. Salve a ficha e envie à nuvem para conservar a edição manual.
 - O enquadramento é vinculado à imagem selecionada, não se aplica automaticamente a uma imagem diferente. As fotos de referência e os dados da edição permanecem intactos.
+
+
+## v0.6.3 — sincronização automática
+
+- Após salvar uma ficha, selecionar e salvar capa, importar ou alterar a lixeira, a alteração local persistida entra na fila de envio automático. Ao receber um manifesto remoto mais recente, clientes sem alterações locais recebem o catálogo verificado automaticamente.
+- A fila aguarda operações e a ficha aberta; offline conserva os dados locais, retenta com intervalo crescente quando conectado, e pausa diante de limites ou erros permanentes. A revisão esperada continua obrigatória; divergência preserva as duas versões. Os botões de envio/restauração manuais continuam disponíveis.
+- Nenhuma regra do Firebase precisa mudar. Como o modelo vigente mantém snapshots completos e históricos imutáveis, a sincronização agrupa alterações e limita frequência; monitore a cota Firestore. O navegador precisa permanecer aberto e conectado, e a suspensão de aplicativos móveis pode adiar a operação.
