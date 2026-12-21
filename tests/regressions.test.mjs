@@ -8,7 +8,7 @@ const fixture = () => ({
   id: 'synthetic-001',
   work: { title: 'Exemplar sintético', authors: ['Autor de teste'] },
   ownership: { local: 'EX', inventoryStatus: 'Localização física pendente', duplicateGroup: 'A / B', duplicateStatus: 'Revisar' },
-  media: { coverStatus: 'Candidata a conferir', coverData: 'data:image/avif;base64,AAAA' },
+  media: { coverStatus: 'Candidata a conferir', coverData: 'data:image/avif;base64,AAAA', cleanCoverData:true },
   workflow: { approval: 'Pendente', researchStatus: 'Pesquisa complementar pendente', coverApproval: 'Pendente' },
   provenance: { conflicts: [{field:'edition.pages',options:[{value:100}]}] },
 });

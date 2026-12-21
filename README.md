@@ -98,7 +98,16 @@ projetos que compartilham o mesmo domínio.
 - Dados candidatos podem preencher somente campos editáveis após conferência explícita; divergências podem ser marcadas como conferidas sem apagar as fontes.
 - Fotografias originais podem ser vinculadas explicitamente como frente; novas imagens carregadas voltam à curadoria pendente. A homologação da capa é separada da aprovação bibliográfica.
 - Filtros de universo, tema, edição e fila de revisão; ordenação por localização e posição; coleções e volumes registrados; devolução de empréstimo e exportação dos campos de inventário.
-- Testes sintéticos reproduzíveis (Node 22+): `node --test tests/regressions.test.mjs`. Não há dados reais nessas fixtures; os testes não acessam Firebase. O teste do codec exige Web Crypto. A validação em navegador real ainda é necessária.
+- Testes sintéticos reproduzíveis (Node 22+): `node --test tests/*.test.mjs`. Não há dados reais nessas fixtures; os testes não acessam Firebase. O teste do codec exige Web Crypto. A validação em navegador real ainda é necessária.
+
+## Capas digitais v0.5
+
+- As fotos físicas são referências privadas, ocultadas do catálogo e da biblioteca 3D, inclusive quando são fotos frontais; ficam disponíveis na ficha. Somente uma capa digital selecionada ou um arquivo limpo explicitamente confirmado pode ser exibido.
+- A busca é iniciada pelo usuário. Aproveita as URLs e evidências anteriores, consulta ISBN e título/autoria em lotes na Open Library e complementa ISBNs brasileiros via BrasilAPI (até 20 consultas nacionais por rodada). Não usa o ISBN candidato como ISBN confirmado do exemplar, não envia imagens ou dados da conta/UID e não faz scraping de páginas.
+- A comparação visual opcional usa Canvas local, recortes centrais e rotação em quatro orientações; depende de permissão CORS para ler a capa externa. Ausência de correspondência inequívoca apresenta alternativas na ficha, incluindo a fonte e os metadados divergentes. A seleção automática não homologa a edição física.
+- A escolha de capa fica salva como referência HTTPS, com fonte, evidência e modo automático/manual, no mesmo snapshot privado. As imagens externas são carregadas sob demanda, sem referenciador; a disponibilidade depende do provedor. O usuário pode retirar a seleção, reabrir busca ou anexar uma capa limpa. URLs retiradas não são selecionadas novamente automaticamente.
+- Open Library: https://openlibrary.org/dev/docs/api/search e https://openlibrary.org/dev/docs/api/covers . BrasilAPI: https://brasilapi.com.br/docs#tag/ISBN . Respeitar limites; interromper consultas quando houver bloqueio.
+- A chave pública do Firebase não é reutilizada em APIs de livros. Não se usa Google Books diretamente sem credencial própria.
 
 ## Validação e publicação
 

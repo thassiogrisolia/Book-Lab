@@ -8,7 +8,7 @@
   <meta name="description" content="Book Lab — catálogo privado da sua biblioteca pessoal.">
   <title>Book Lab</title>
   <link rel="icon" type="image/svg+xml" href="favicon.svg">
-  <link rel="stylesheet" href="style.css?v=0.4">
+  <link rel="stylesheet" href="style.css?v=0.5">
 </head>
 <body>
   <a class="skip-link" href="#main-content" hidden>Pular para o catálogo</a>
@@ -71,10 +71,11 @@
         <div class="stats-grid" aria-label="Resumo do acervo">
           <div class="stat"><span class="stat-label">Fichas do acervo</span><strong id="stats-total">0</strong></div>
           <div class="stat"><span class="stat-label">Fichas aprovadas</span><strong id="stats-confirmed">0</strong></div>
-          <div class="stat"><span class="stat-label">Capas registradas</span><strong id="stats-covers">0</strong></div>
+          <div class="stat"><span class="stat-label">Capas digitais</span><strong id="stats-covers">0</strong></div>
           <div class="stat stat-attention"><span class="stat-label">Pendências</span><strong id="stats-pending">0</strong></div>
         </div>
         <p id="inventory-summary" class="inventory-summary" aria-live="polite"></p>
+        <div class="cover-tools"><div class="cover-tool-title"><strong>Capas digitais</strong><span id="cover-summary"></span></div><button id="btn-cover-scan" type="button" class="button button-primary">Buscar capas automaticamente</button><button id="btn-cover-stop" type="button" class="button button-outline" hidden>Pausar</button><p id="cover-progress" role="status" aria-live="polite"></p></div>
       </section>
 
       <section class="workspace" aria-label="Catálogo de livros">
@@ -183,6 +184,6 @@
     </form>
   </dialog>
   <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
-  <script type="module" src="app.js?v=0.4"></script>
+  <script type="module" src="app.js?v=0.5"></script>
 </body>
 </html>
