@@ -1,5 +1,7 @@
-import { BookStore, filterBooks, getStats, getCollections, downloadText, isApproved, getConfirmedCover, normalizeISBN } from './data.js?v=0.5';
-import {coverURL,knownISBN,lookupKey,priorCover,rankCovers,batchLookup,exactBatchLookup,singleLookup,resolveAutomatic,selectedCover,recognizeCover,recognizedISBN,setGoogleBooksKey,COVER_ENGINE,containsEmail,bibliographicText,auditCoverSearch} from './covers.js?v=0.6.4';
+import { BookStore, filterBooks, getStats, getCollections, downloadText, isApproved, getConfirmedCover, normalizeISBN, normalizeBook } from './data.js?v=0.7.0';
+import {readHistoricalWorkbook,reconcilePlan,fieldComparison,applyHistorical} from './historical.js?v=0.7.0';
+import {buildCapturePanel,scanPending,evidenceSize} from './inventory.js?v=0.7.0';
+import {coverURL,knownISBN,lookupKey,priorCover,rankCovers,batchLookup,exactBatchLookup,singleLookup,resolveAutomatic,selectedCover,recognizeCover,recognizedISBN,setGoogleBooksKey,COVER_ENGINE,containsEmail,bibliographicText,auditCoverSearch} from './covers.js?v=0.7.0';
 import { buildLibraryRoom, bookShape } from './shelves.js';
 import {createCoverFrame,savedCrop,cropSource,normalizedCrop,portraitCrop,clearCoverFrameCache} from './cover-frame.js?v=0.6.4';
 import {syncDecision,sendDelay,retryDelay,permanentSyncError} from './sync-policy.js?v=0.6.3';
@@ -56,14 +58,16 @@ export function reviewReasons(b){
   if(locationPending(b))reasons.push('Localização');
   if(!physicalChecked(b))reasons.push('Conferência física');
   if(duplicatesPending(b))reasons.push('Possíveis duplicidades');
+  if(scanPending(b))reasons.push('Digitalização bibliográfica');
   return reasons;
 }
-const REVIEW_KINDS=['Aprovação da ficha','Campos incompletos','Curadoria de capa','Pesquisa bibliográfica','Divergências','Localização','Conferência física','Possíveis duplicidades'];
+const REVIEW_KINDS=['Aprovação da ficha','Campos incompletos','Curadoria de capa','Pesquisa bibliográfica','Divergências','Localização','Conferência física','Possíveis duplicidades','Digitalização bibliográfica'];
 
 // Never load the legacy/unscoped browser catalog. Each authenticated UID gets its own store.
 let store = new BookStore({persistence:false});
 let cloud = null, authUser = null, authEpoch = 0, remoteManifest = null, syncBusy = false, busyLabel = 'Processando…';
 let activeView = 'catalog', currentBook = null, creating = false, dirty = false;
+let historySession=null,capturePanel=null;
 let roomName='', roomPerspective=true, roomPage=0, roomColumnCount=0;
 let toastTimer,coverScan=null,editorCoverSearch=null;
 let autoTimer=null,manifestStop=null,checkInFlight=false,forceManifestCheck=false,retryAt=0,failures=0,lastLocalChange=0,lastPush=0,autoBlocked='';
@@ -72,7 +76,7 @@ const baseFilters = new Map([
   ['filter-location','local'], ['filter-status','approval'], ['filter-group','group'],
   ['filter-author','author'], ['filter-collection','collection'], ['filter-cover','coverStatus'],
   ['filter-loan','loanStatus'], ['filter-edition','editionStatus'],
-  ['filter-universe','universe'], ['filter-theme','theme'], ['filter-review-kind','reviewKind'],
+  ['filter-universe','universe'], ['filter-theme','theme'], ['filter-subject','subject'], ['filter-review-kind','reviewKind'],
 ]);
 
 function toast(message, type='info') {
@@ -114,6 +118,7 @@ function setSignedIn(user) {
 function clearPrivateUI() {
   coverScan?.abort();coverScan=null;editorCoverSearch?.abort();editorCoverSearch=null;brokenCoverUrls.clear();clearCoverFrameCache();
   if($('cover-progress'))$('cover-progress').textContent='';if($('btn-cover-stop'))$('btn-cover-stop').hidden=true;
+  capturePanel?.cancel();capturePanel=null;historySession=null;$('history-results')?.replaceChildren();if($('history-file'))$('history-file').value='';
   dirty=false; currentBook=null;
   for(const dialog of document.querySelectorAll('dialog[open]')){if(dialog.close)dialog.close();else dialog.removeAttribute('open');}
   for(const id of ['books-grid','shelves-grid','pending-grid','book-editor','collections-grid','room-scene','room-collection','trash-list','review-queues'])$(id)?.replaceChildren();
@@ -145,7 +150,7 @@ function clearAutoTimer(){if(autoTimer!==null)clearTimeout(autoTimer);autoTimer=
 function stopAutoSync(){clearAutoTimer();manifestStop?.();manifestStop=null;checkInFlight=false;forceManifestCheck=false;retryAt=0;failures=0;lastLocalChange=0;lastPush=0;autoBlocked='';}
 function setSyncBusy(busy,label='Processando…'){
   syncBusy=busy;busyLabel=label;if(busy)clearAutoTimer();
-  for(const id of ['btn-sync-pull','btn-sync-push','btn-import','btn-add-book','btn-logout','btn-save-book','btn-delete-book','btn-cover-scan','import-file'])if($(id))$(id).disabled=busy||!authUser;
+  for(const id of ['btn-sync-pull','btn-sync-push','btn-import','btn-add-book','btn-logout','btn-save-book','btn-delete-book','btn-cover-scan','import-file','btn-history','history-file','btn-scan-next','btn-save-next'])if($(id))$(id).disabled=busy||!authUser;
   for(const button of document.querySelectorAll('#trash-list button'))button.disabled=busy||!authUser;
   updateSyncLabel();if(!busy)scheduleAutoSync();
 }
@@ -482,6 +487,7 @@ function refreshFilters() {
   optionList($('filter-collection'),books.map(collection));
   optionList($('filter-universe'),books.map(universe));
   optionList($('filter-theme'),books.flatMap(themes));
+  optionList($('filter-subject'),books.flatMap(b=>list(b.work?.subjects)));
   optionList($('filter-review-kind'),REVIEW_KINDS);
   optionList($('filter-cover'),books.map(coverStatus));
   optionList($('filter-loan'),['Emprestado','No acervo']);
@@ -497,11 +503,12 @@ function filtered() {
   const filters = currentFilters();
   // The cover and loan options describe actual local availability, not merely an original reference or metadata claim.
   const exactCover = filters.coverStatus, exactLoan = filters.loanStatus;
-  const exactUniverse=filters.universe, exactTheme=filters.theme, reviewKind=filters.reviewKind;
-  delete filters.coverStatus; delete filters.loanStatus;delete filters.universe;delete filters.theme;delete filters.reviewKind;
+  const exactUniverse=filters.universe, exactTheme=filters.theme, exactSubject=filters.subject, reviewKind=filters.reviewKind;
+  delete filters.coverStatus; delete filters.loanStatus;delete filters.universe;delete filters.theme;delete filters.subject;delete filters.reviewKind;
   let result = filterBooks(store.activeBooks,filters);
   if(exactUniverse)result=result.filter(b=>norm(universe(b))===norm(exactUniverse));
   if(exactTheme)result=result.filter(b=>themes(b).some(t=>norm(t)===norm(exactTheme)));
+  if(exactSubject)result=result.filter(b=>list(b.work?.subjects).some(t=>norm(t)===norm(exactSubject)));
   if(reviewKind)result=result.filter(b=>reviewReasons(b).includes(reviewKind));
   if (exactCover) result = result.filter(b=>coverStatus(b)===exactCover);
   if (exactLoan) result = result.filter(b=>loan(b)===(exactLoan==='Emprestado'));
@@ -538,6 +545,8 @@ function updateStats() {
   for(const [key,value] of Object.entries(values)) {const node=$('stats-'+key);if(node)node.textContent=String(value??0);}
   if($('cover-summary'))$('cover-summary').textContent=books.length?`${books.filter(b=>!!coverImage(b)).length} digitais · ${books.filter(b=>!coverImage(b)).length} a localizar`:'';
   if($('inventory-summary'))$('inventory-summary').textContent=books.length?`${stats.quantitySum} exemplares informados (quantidade não homologada) · ${books.filter(physicalChecked).length} fichas conferidas fisicamente · ${books.filter(researchDone).length} com pesquisa registrada · ${books.filter(loan).length} emprestados`:'';
+  if($('btn-history-archive'))$('btn-history-archive').hidden=!store.meta?.historical2010?.rows?.length;
+  if($('scan-summary'))$('scan-summary').textContent=books.length?`${books.filter(b=>!scanPending(b)).length} de ${books.length} fichas conferidas na digitalização · ${books.filter(scanPending).length} pendentes`:'';
   if ($('storage-status')) $('storage-status').textContent=store.storageStatus || 'Dados locais neste navegador';
   updateSyncLabel();
 }
@@ -610,6 +619,7 @@ function render() {
   const count=$('visible-count');if(count)count.textContent=String(activeView==='trash'?trash.length:activeView==='pending'?data.filter(needsReview).length:data.length);
   if($('trash-count'))$('trash-count').textContent=String(trash.length);
   if($('catalog-toolbar'))$('catalog-toolbar').hidden=activeView==='trash';
+  const subject=$('filter-subject')?.value||'',chip=$('active-subject');if(chip){chip.hidden=!subject||activeView==='trash';$('active-subject-label').textContent=subject;}
   const empty=$('empty-state'); if(empty)empty.hidden=total!==0;
   const grid=$('books-grid'); if(grid)grid.hidden=total===0;
   for(const view of ['catalog','shelves','pending','room','trash']) {
@@ -739,7 +749,7 @@ function renderCollectionGaps(target) {
 
 const groups = [
   ['Obra e autoria',[
-    ['work.title','Título','text',true],['work.subtitle','Subtítulo'],['work.originalTitle','Título original'],
+    ['work.title','Título','text',true],['work.subtitle','Subtítulo'],['work.originalTitle','Título original'],['work.originalYear','Ano original'],
     ['work.authors','Autor(es) / créditos','list'],['work.language','Idioma'],['work.translator','Tradutor(es) / outros créditos','list'],
     ['work.subjects','Assuntos / ficha catalográfica','list'],['work.genres','Categorias / gêneros','list'],['work.group','Grupo do acervo'],
     ['work.universe','Universo / saga'],['work.collection','Coleção / série'],['work.collectionRole','Papel na coleção'],['work.volume','Volume / número'],['work.synopsis','Sinopse','textarea'],
@@ -749,7 +759,7 @@ const groups = [
     ['edition.edition','Edição'],['edition.printing','Impressão / reimpressão'],['edition.year','Ano'],
     ['edition.isbnReference','ISBN de referência (inclusive anotação original)'],['edition.isbn10','ISBN-10'],['edition.isbn13','ISBN-13'],['edition.issn','ISSN'],['edition.pages','Páginas'],
     ['edition.binding','Encadernação'],['edition.dimensions.heightCm','Altura (cm)','number'],['edition.dimensions.widthCm','Largura (cm)','number'],
-    ['edition.dimensions.thicknessCm','Espessura (cm)','number'],['edition.cdd','CDD'],['edition.cdu','CDU'],['edition.otherClassification','Outra classificação'],
+    ['edition.dimensions.thicknessCm','Espessura (cm)','number'],['edition.cdd','CDD'],['edition.cdu','CDU'],['edition.cddStatus','CDD (situação)','select',['Não conferido','Impresso na edição','Não consta na edição']],['edition.cduStatus','CDU (situação)','select',['Não conferido','Impresso na edição','Não consta na edição']],['edition.otherClassification','Outra classificação'],
   ]],
   ['Exemplar, localização e empréstimo',[
     ['ownership.local','Prateleira / localização'],['ownership.position','Posição'],['ownership.quantity','Quantidade','integer'],
@@ -765,6 +775,8 @@ const groups = [
     ['ownership.inventoryEvidence','Evidência / observações do inventário','textarea'],
     ['workflow.researchStatus','Estado da pesquisa','select',['Pesquisa complementar pendente','Pesquisa complementar registrada','Pesquisa concluída']],
   ]],
+  ['Digitalização e proveniência',[['workflow.catalogScanStatus','Conferência da ficha catalográfica','select',['Pendente','Conferido no exemplar','Sem ficha catalográfica']],['workflow.catalogScanNotes','Observações da digitalização','textarea']]],
+  ['Memórias do exemplar',[['ownership.memoryFrom','De quem recebi'],['ownership.memoryOccasion','Data / ocasião'],['ownership.memoryNotes','Lembranças pessoais','textarea']]],
   ['Curadoria de capa',[
     ['media.coverType','Origem / tipo'],['media.coverSource','Fonte da capa'],['media.coverReview','Observação da capa','textarea'],
     ['media.coverStatus','Situação da capa','select',['Pendente','Foto frontal original','Foto do exemplar','Edição exata confirmada','Capa localizada automaticamente','Capa digital selecionada','Recriação provisória','Recriação aprovada','Candidata a conferir','Rever capa']],
@@ -1154,10 +1166,11 @@ function newRecord() {
   return {id,codigo:id,work:{title:'',authors:[],subjects:[],genres:[],group:''},edition:{dimensions:{}},ownership:{quantity:1,status:'No acervo',loan:{}},media:{photoRefs:[],coverStatus:'Pendente'},workflow:{approval:'Pendente',editionStatus:'Edição a conferir'},candidate:{},provenance:{sources:[],fields:{}},raw:{}};
 }
 
-function openBook(id=null) {
+function openBook(id=null,scan=false) {
   if(!authUser||syncBusy)return;
   const original=id?store.activeBooks.find(b=>bookId(b)===id):newRecord();if(!original)return;
-  currentBook=clone(original);creating=!id;dirty=false;
+  capturePanel?.cancel();capturePanel=null;currentBook=clone(original);creating=!id;dirty=false;
+  if($('btn-save-next'))$('btn-save-next').hidden=!scan;
   if($('btn-delete-book'))$('btn-delete-book').hidden=creating;
   const dialog=$('book-dialog'),editor=$('book-editor'); if(!dialog||!editor)return;
   const heading=$('dialog-title')||$('book-dialog-title');if(heading)heading.textContent=creating?'Nova ficha':title(currentBook);
@@ -1172,8 +1185,17 @@ function openBook(id=null) {
   if(provisionalPhoto || (attached && attached!==src)){
     const preview=el('button','button button-secondary','Ver imagem provisória ou pendente');preview.type='button';preview.onclick=()=>showImage(attached||provisionalPhoto,'Imagem provisória / não confirmada como capa do exemplar');summary.append(preview);
   }
-  editor.append(summary,coverSearchPanel(currentBook,true));
+  editor.append(summary,coverSearchPanel(currentBook,!scan));
+  const draft=currentBook,epoch=authEpoch,uid=authUser.uid;
+  capturePanel=buildCapturePanel(draft,{active:()=>currentBook===draft&&sessionStill(epoch,uid)&&!syncBusy,changed:setDirty,setDraft:setDraftField,readField:path=>readDraftField(path),labelFor:fieldLabel,showImage,canAttach:length=>snapshotEstimate(draft,length)<92*1024*1024});
+  editor.append(capturePanel.element);
   for(const [label,fields]of groups){const section=el('section','editor-section');section.append(el('h3','',label));const fieldsGrid=el('div','editor-fields');for(const field of fields)fieldsGrid.append(makeField(currentBook,field));section.append(fieldsGrid);
+    if(label==='Obra e autoria'){
+      const tags=el('div','subject-chips');for(const subject of list(currentBook.work?.subjects)){
+        const chip=el('button','subject-chip',subject);chip.type='button';chip.onclick=()=>{if(syncBusy)return;closeEditor();if(currentBook)return;activeView='catalog';clearFilters();const select=$('filter-subject');if(select){select.value=subject;}render();$('catalog-toolbar')?.scrollIntoView({block:'start'});};tags.append(chip);
+      }
+      if(tags.childElementCount)section.append(tags);
+    }
     if(label==='Exemplar, localização e empréstimo'&&loan(currentBook)){
       const button=el('button','button button-outline candidate-action','Registrar devolução');button.type='button';
       button.onclick=()=>{if(syncBusy||!confirm('Confirma a devolução deste exemplar?'))return;const now=new Date();const day=[now.getFullYear(),String(now.getMonth()+1).padStart(2,'0'),String(now.getDate()).padStart(2,'0')].join('-');setDraftField('ownership.status','No acervo');setDraftField('ownership.loan.returnedDate',day);toast('Devolução marcada. Salve a ficha.');};
@@ -1199,16 +1221,17 @@ function openBook(id=null) {
   editor.append(coverUpload,originalRefs(currentBook),candidates(currentBook));
   editor.addEventListener('input',setDirty,{once:true});
   if(typeof dialog.showModal==='function'&&!dialog.open)dialog.showModal();else dialog.setAttribute('open','');
-  const first=editor.querySelector('[name="work.title"]'); first?.focus();
+  if(scan){capturePanel.element.scrollIntoView({block:'start'});capturePanel.element.querySelector('input')?.focus({preventScroll:true});}
+  else {const first=editor.querySelector('[name="work.title"]');first?.focus();}
 }
 
 function setDirty(){dirty=true;}
-function closeEditor(force=false){if(syncBusy&&!force)return;if(dirty&&!force&&!confirm('Descartar alterações não salvas?'))return;editorCoverSearch?.abort();editorCoverSearch=null;dirty=false;currentBook=null;if($('editor-feedback')){$('editor-feedback').hidden=true;$('editor-feedback').textContent='';}const dialog=$('book-dialog');if(dialog?.close)dialog.close();else dialog?.removeAttribute('open');scheduleAutoSync();}
+function closeEditor(force=false){if(syncBusy&&!force)return;if(dirty&&!force&&!confirm('Descartar alterações não salvas?'))return;capturePanel?.cancel();capturePanel=null;editorCoverSearch?.abort();editorCoverSearch=null;dirty=false;currentBook=null;if($('editor-feedback')){$('editor-feedback').hidden=true;$('editor-feedback').textContent='';}const dialog=$('book-dialog');if(dialog?.close)dialog.close();else dialog?.removeAttribute('open');scheduleAutoSync();}
 async function saveEditor(event){
   event.preventDefault();
   if(!currentBook||!authUser)return;
-  if(syncBusy){toast('Aguarde a operação em andamento e tente salvar novamente.','error');return;}
-  const epoch=authEpoch, uid=authUser.uid, localStore=store, wasCreating=creating;
+  if(syncBusy||capturePanel?.isBusy()){toast('Aguarde a operação em andamento e tente salvar novamente.','error');return;}
+  const epoch=authEpoch, uid=authUser.uid, localStore=store, wasCreating=creating, nextRequested=event.submitter?.id==='btn-save-next';
   if($('editor-feedback'))$('editor-feedback').hidden=true;
   const fields=[...$('book-editor').querySelectorAll('[name]')];
   // Only the fields that belong to the saved record may block saving.
@@ -1229,6 +1252,10 @@ async function saveEditor(event){
       pathSet(edit,field.name,value);
     }
     if(!clean(edit.work?.title)){toast('Informe o título.','error');return;}
+    for(const code of ['cdd','cdu'])if(edit.edition?.[code+'Status']==='Impresso na edição'&&!clean(edit.edition?.[code])){toast('Informe o '+code.toUpperCase()+' impresso ou ajuste a situação.','error');return;}
+    if(['cdd','cdu'].some(code=>edit.edition?.[code+'Status']==='Não consta na edição'&&clean(edit.edition?.[code]))){toast('Há classificação preenchida e marcada como ausente. Confira CDD/CDU.','error');return;}
+    if(edit.workflow?.catalogScanStatus==='Conferido no exemplar'&&(!['Impresso na edição','Não consta na edição'].includes(edit.edition?.cddStatus)||!['Impresso na edição','Não consta na edição'].includes(edit.edition?.cduStatus))){toast('Indique a situação da CDD e da CDU antes de concluir a conferência.','error');return;}
+    if(evidenceSize(edit)>evidenceSize(localStore.get(edit.id))&&snapshotEstimate(edit)>=92*1024*1024){toast('O acervo está próximo do limite da nuvem (96 MiB). Retire anexos recentes ou preserve-os em backup separado.','error');return;}
     const loanInfo=edit.ownership?.loan;
     if(loan(edit)&&loanInfo?.loanDate&&loanInfo?.dueDate&&loanInfo.dueDate<loanInfo.loanDate){toast('A previsão de devolução não pode anteceder a data de empréstimo.','error');return;}
     if(approved(edit.workflow?.coverApproval)&&!coverImage(edit)&&!approved(currentBook.workflow?.coverApproval)){toast('Para homologar a capa, selecione uma imagem digital ou anexe uma capa limpa.','error');return;}
@@ -1259,7 +1286,103 @@ async function saveEditor(event){
     closeEditor(true);
     try{refreshFilters();render();}catch(error){toast('Ficha gravada no navegador, mas a lista não pôde ser atualizada. Reabra o Book Lab.','error');return;}
     toast(wasCreating?'Ficha adicionada. Sincronização automática programada.':'Ficha atualizada. Sincronização automática programada.');
+    if(nextRequested){const next=store.activeBooks.find(b=>bookId(b)!==bookId(edit)&&availableForScan(b));if(next)openBook(bookId(next),true);else toast('Nenhuma outra ficha pendente de digitalização.');}
   }
+}
+
+
+function readDraftField(path){
+  const input=[...($('book-editor')?.querySelectorAll('[name]')||[])].find(n=>n.name===path);
+  if(!input)return pathGet(currentBook,path);
+  return input.dataset.kind==='list'?input.value.split(/[;\n]+/).map(clean).filter(Boolean):input.value.trim();
+}
+function snapshotEstimate(draft,extra=0){
+  const old=store.get(bookId(draft));
+  const base=new TextEncoder().encode(JSON.stringify({books:store.books,meta:store.meta})).length;
+  return base+(new TextEncoder().encode(JSON.stringify(draft)).length-(old?new TextEncoder().encode(JSON.stringify(old)).length:0))+extra+65536;
+}
+function availableForScan(b){return scanPending(b)&&!loan(b)&&!['ausente','sem localizacao confirmada'].includes(norm(b?.ownership?.status));}
+function startScan(){
+  if(!authUser||syncBusy)return;
+  const next=store.activeBooks.find(availableForScan);
+  if(next)openBook(bookId(next),true);else toast('Nenhuma ficha disponível nesta fila. Exemplares emprestados ou ausentes permanecem pendentes.');
+}
+function historyClose(){
+  const session=historySession;historySession=null;$('history-results')?.replaceChildren();
+  if($('history-file'))$('history-file').value='';
+  if(session&&sessionStill(session.epoch,session.uid))setSyncBusy(false);
+}
+function drawHistory(){
+  const s=historySession,target=$('history-results');if(!s||!target||!sessionStill(s.epoch,s.uid))return;
+  target.replaceChildren();
+  const summary=el('p','history-summary');target.append(summary);
+  const rows=el('div','history-rows'),detail=[];
+  for(const plan of s.plans){
+    const row=el('article','history-row'),record=plan.row;
+    const info=el('div','history-info');info.append(el('strong','',record.id+' · '+record.title),el('span','field-help',[record.author,record.isbn].filter(Boolean).join(' · ')));
+    const select=el('select');select.setAttribute('aria-label','Correspondência do registro '+record.id);select.add(new Option('Não vincular / conferir depois',''));
+    for(const candidate of plan.candidates){const option=new Option(candidate.id+' · '+title(candidate.book)+' — '+candidate.reason,candidate.id);option.disabled=!!candidate.blocked;select.add(option);}
+    select.value=plan.selected;
+    const counts=el('p','field-help');
+    const update=()=>{plan.selected=select.value;const b=plan.candidates.find(x=>x.id===plan.selected)?.book;
+      if(b){const f=fieldComparison(record,b);counts.textContent=f.fill.length+' campos vazios preenchíveis · '+f.conflicts.length+' divergências mantidas · '+f.same.length+' coincidentes';}
+      else counts.textContent=plan.candidates.length?'Não vinculado; confirme a edição antes da escolha.':'Sem correspondência sugerida; não será criado exemplar.';
+      updateSummary();
+    };
+    select.onchange=update;
+    info.append(select,counts);row.append(info);rows.append(row);detail.push(update);
+  }
+  const controls=el('div','history-actions'),download=el('button','button button-outline','Baixar relatório JSON'),apply=el('button','button button-primary','Salvar arquivo histórico e conciliar');download.type=apply.type='button';
+  const selections=()=>s.plans.filter(p=>p.selected);
+  function updateSummary(){
+    const selected=selections(),ids=selected.map(p=>p.selected),duplicate=ids.length!==new Set(ids).size;
+    let fields=0,conflicts=0;
+    for(const p of selected){const b=p.candidates.find(c=>c.id===p.selected)?.book;if(b){const f=fieldComparison(p.row,b);fields+=f.fill.length;conflicts+=f.conflicts.length;}}
+    summary.textContent=s.plans.length+' registros históricos · '+selected.length+' vinculados · '+fields+' preenchimentos possíveis · '+conflicts+' divergências'+(duplicate?' · Há exemplar escolhido mais de uma vez. Corrija antes de salvar.':'');
+    apply.disabled=duplicate||s.applying;
+  }
+  download.onclick=()=>{if(!sessionStill(s.epoch,s.uid))return;
+    const report=s.plans.map(p=>({historico:p.row,selecionado:p.selected||null,alternativas:p.candidates.map(c=>({id:c.id,titulo:title(c.book),motivo:c.reason,impedido:!!c.blocked})),comparacao:p.selected?fieldComparison(p.row,p.candidates.find(c=>c.id===p.selected).book):null}));
+    downloadText('Book-Lab-conciliacao-2010.json',JSON.stringify(report,null,2),'application/json');};
+  apply.onclick=async()=>{
+    if(historySession!==s||!sessionStill(s.epoch,s.uid)||s.applying)return;
+    const selected=selections();if(new Set(selected.map(p=>p.selected)).size!==selected.length)return;
+    if(!confirm('Salvar os '+s.plans.length+' registros no arquivo histórico privado e preencher somente campos vazios das '+selected.length+' fichas vinculadas? Nenhuma ficha será criada ou removida. Divergências e capas serão preservadas.'))return;
+    s.applying=true;apply.disabled=true;download.disabled=true;for(const input of rows.querySelectorAll('select'))input.disabled=true;if($('btn-history-close'))$('btn-history-close').disabled=true;
+    const localStore=store,oldBooks=localStore.books,oldMeta=localStore.meta;let persisted=false;
+    try{
+      const edits=new Map();let filled=0,conflicts=0;
+      for(const p of selected){const cand=p.candidates.find(c=>c.id===p.selected);const current=localStore.activeBooks.find(b=>bookId(b)===p.selected);
+        if(!cand||cand.blocked||!current)throw new Error('A correspondência mudou. Reabra a análise.');
+        const result=applyHistorical(p.row,current);filled+=result.fill.length;conflicts+=result.conflicts.length;edits.set(p.selected,normalizeBook(result.book));
+      }
+      markCloudDirty();
+      localStore.books=oldBooks.map(b=>edits.get(bookId(b))||b);
+      const previous=Array.isArray(oldMeta.historical2010?.rows)?oldMeta.historical2010.rows:[];
+      const archive=new Map(previous.map(r=>[String(r.id),r]));
+      for(const p of s.plans)archive.set(p.row.id,{...p.row});
+      localStore.meta={...localStore.meta,historical2010:{source:'Controle de Livros (22/12/2010)',rows:[...archive.values()],lastReconciledAt:new Date().toISOString()}};
+      await localStore.save();persisted=true;
+      if(!sessionStill(s.epoch,s.uid))return;
+      $('history-dialog').close();refreshFilters();render();toast(filled+' campos recuperados · '+conflicts+' divergências registradas. Arquivo histórico salvo. Sincronização programada.');
+    }catch(error){if(!persisted){localStore.books=oldBooks;localStore.meta=oldMeta;}if(sessionStill(s.epoch,s.uid)){if(persisted){$('history-dialog')?.close();toast('Conciliação gravada. Reabra o Book Lab para atualizar a visualização.','error');}else{s.applying=false;download.disabled=false;for(const input of rows.querySelectorAll('select'))input.disabled=false;summary.textContent='Falha ao salvar: '+error.message;apply.disabled=false;}}}
+    finally{if(sessionStill(s.epoch,s.uid)&&$('btn-history-close'))$('btn-history-close').disabled=false;}
+  };
+  controls.append(download,apply);target.append(controls,rows);
+  // All controls exist before computing the initial totals.
+  detail.forEach(fn=>fn());
+}
+async function openHistory(file){
+  if(!authUser||syncBusy||currentBook)return;
+  const s={epoch:authEpoch,uid:authUser.uid,plans:[],applying:false};historySession=s;
+  setSyncBusy(true,'Analisando arquivo histórico…');
+  const dialog=$('history-dialog'),target=$('history-results');target.replaceChildren(el('p','field-help','Lendo a planilha neste navegador…'));dialog.showModal();
+  try{
+    const rows=file?await readHistoricalWorkbook(file):store.meta.historical2010?.rows;
+    if(historySession!==s||!sessionStill(s.epoch,s.uid))return;
+    if(!Array.isArray(rows)||!rows.length)throw new Error('Selecione o arquivo original Controle de Livros .xlsx.');
+    s.plans=reconcilePlan(rows,store.activeBooks);drawHistory();
+  }catch(error){if(historySession===s&&sessionStill(s.epoch,s.uid))target.replaceChildren(el('p','field-help',error.message||'Erro na leitura.'));}
 }
 
 async function handleImport(file){
@@ -1332,8 +1455,16 @@ async function init(){
   $('btn-export-csv')?.addEventListener('click',()=>exportFile('csv'));
   $('btn-add-book')?.addEventListener('click',()=>openBook());
   $('btn-cover-scan')?.addEventListener('click',smartCovers);
+  $('btn-scan-next')?.addEventListener('click',startScan);
+  $('btn-history')?.addEventListener('click',()=>{if(authUser&&!syncBusy)$('history-file')?.click();});
+  $('btn-history-archive')?.addEventListener('click',()=>void openHistory(null));
+  $('history-file')?.addEventListener('change',e=>{const file=e.target.files?.[0];e.target.value='';if(file)void openHistory(file);});
+  $('btn-history-close')?.addEventListener('click',()=>{if(!historySession?.applying)$('history-dialog')?.close();});
+  $('history-dialog')?.addEventListener('cancel',e=>{if(historySession?.applying)e.preventDefault();});
+  $('history-dialog')?.addEventListener('close',historyClose);
   $('btn-cover-stop')?.addEventListener('click',()=>coverScan?.abort());
   $('btn-clear-filters')?.addEventListener('click',clearFilters);
+  $('btn-clear-subject')?.addEventListener('click',()=>{if($('filter-subject'))$('filter-subject').value='';render();});
   $('search-input')?.addEventListener('input',render);
   for(const id of baseFilters.keys())$(id)?.addEventListener('change',render);
   $('sort-select')?.addEventListener('change',render);

@@ -21,8 +21,10 @@ const ownField = (o, k, fallback) => has(o, k) ? o[k] : fallback;
 
 /** Preserve the original printed/anotated number, even when invalid. */
 export function normalizeISBN(value) {
-  const s = str(value).replace(/[^0-9Xx]/g, '').toUpperCase();
+  const raw=str(value).replace(/^ISBN(?:[- ]?(?:10|13))?\s*[:：]?\s*/i,'');
+  const s=raw.replace(/[\s.-]/g,'').toUpperCase();
   const invalidResult = { original: str(value), isbn10: '', isbn13: '', valid: false };
+  if(!/^[\dXx\s.-]+$/.test(raw))return invalidResult;
   if (s.length === 10 && /^\d{9}[\dX]$/.test(s)) {
     const check = [...s].reduce((sum, ch, i) => sum + (ch === 'X' ? 10 : Number(ch)) * (10 - i), 0);
     if (check % 11 !== 0) return invalidResult;
@@ -91,6 +93,8 @@ export function normalizeBook(input) {
     title: str(ownField(work, 'title', first(r.titulo, r.title))),
     subtitle: str(ownField(work, 'subtitle', first(r.subtitulo, r.subtitle))),
     originalTitle: str(ownField(work, 'originalTitle', first(r.titulo_original, r.originalTitle))),
+    originalYear: str(ownField(work,'originalYear',first(r.ano_original,''))),
+    translator: cleanStrings(ownField(work,'translator',first(r.tradutores,r.tradutor,r.traducao))),
     authors: cleanStrings(ownField(work, 'authors', first(r.autores, r.autor_ou_credito, r.author))),
     language: str(ownField(work, 'language', first(r.idioma, r.idioma_referencia))),
     subjects: cleanStrings(ownField(work, 'subjects', first(r.assuntos, r.temas))),
@@ -231,7 +235,7 @@ export function filterBooks(books, filters = {}) {
   const matches = (actual, requested) => wildcard(requested) || searchable(actual) === searchable(requested);
   let result = (Array.isArray(books) ? books : []).filter(book => {
     const w = obj(book.work), e = obj(book.edition), m = obj(book.media), wf = obj(book.workflow);
-    const haystack = searchable([book.id, getBookTitle(book), getBookAuthor(book), getBookPublisher(book), getBookLocal(book), getBookGroup(book), e.isbn13, e.isbn10, e.isbnReference, e.year, w.originalTitle, w.subtitle, w.collection, w.universe, w.volume, textList(w.subjects), textList(w.genres), wf.notes].join(' '));
+    const haystack = searchable([book.id, getBookTitle(book), getBookAuthor(book), getBookPublisher(book), getBookLocal(book), getBookGroup(book), e.isbn13, e.isbn10, e.isbnReference, e.year, e.cdd, e.cdu, w.originalYear, textList(w.translator), w.originalTitle, w.subtitle, w.collection, w.universe, w.volume, textList(w.subjects), textList(w.genres), wf.notes].join(' '));
     if (!query.every(word => haystack.includes(word))) return false;
     if (!matches(getBookLocal(book), first(f.local, f.location))) return false;
     if (!matches(getBookGroup(book), f.group)) return false;
@@ -433,6 +437,7 @@ export class BookStore {
           // The raw source is the first imported source; retain new candidate data via canonical fields.
           combined.raw = existing.raw || book.raw;
           combined.media.photoRefs = [...new Set([...arr(existing.media?.photoRefs),...arr(book.media?.photoRefs)])];
+          combined.media.inventoryPhotos=[...new Map([...arr(book.media?.inventoryPhotos),...arr(existing.media?.inventoryPhotos)].filter(p=>p?.id&&p?.data).map(p=>[p.id,p])).values()];
           combined.media.sourceFiles = cleanStrings([...arr(existing.media?.sourceFiles),...arr(book.media?.sourceFiles)]);
           combined.provenance.sources = cleanStrings([...arr(existing.provenance?.sources),...arr(book.provenance?.sources)]);
           if (!oldUserEdits.includes('media.frontPhotoRef') && existing.media?.frontPhotoRef == null && book.media?.frontPhotoRef != null && searchable(book.media?.coverType).includes('foto do exemplar')) {
@@ -502,11 +507,11 @@ function csvValue(value) {
 }
 const CSV_COLUMNS = [
   ['Código', b=>b.id],['Localização',getBookLocal],['Posição',b=>b.ownership.position],['Quantidade de exemplares',b=>b.ownership.quantity],
-  ['Título',getBookTitle],['Subtítulo',b=>b.work.subtitle],['Título original',b=>b.work.originalTitle],['Autores/créditos',b=>b.work.authors],
+  ['Título',getBookTitle],['Subtítulo',b=>b.work.subtitle],['Título original',b=>b.work.originalTitle],['Ano original',b=>b.work.originalYear],['Autores/créditos',b=>b.work.authors],['Tradutor(es)',b=>b.work.translator],
   ['Editora',getBookPublisher],['Selo',b=>b.edition.imprint],['Cidade',b=>b.edition.city],['País',b=>b.edition.country],
   ['Edição',b=>b.edition.edition],['Impressão',b=>b.edition.printing],['Ano',b=>b.edition.year],['ISBN referência',b=>b.edition.isbnReference],
   ['ISBN-10',b=>b.edition.isbn10],['ISBN-13',b=>b.edition.isbn13],['ISSN',b=>b.edition.issn],['Páginas',b=>b.edition.pages],
-  ['Idioma',b=>b.work.language],['Assuntos',b=>b.work.subjects],['Gêneros/categorias',b=>b.work.genres],['CDD',b=>b.edition.cdd],['CDU',b=>b.edition.cdu],
+  ['Idioma',b=>b.work.language],['Assuntos',b=>b.work.subjects],['Gêneros/categorias',b=>b.work.genres],['CDD',b=>b.edition.cdd],['CDU',b=>b.edition.cdu],['Situação CDD',b=>b.edition.cddStatus],['Situação CDU',b=>b.edition.cduStatus],['Digitalização bibliográfica',b=>b.workflow.catalogScanStatus],
   ['Grupo',getBookGroup],['Coleção',b=>b.work.collection],['Universo/saga',b=>b.work.universe],['Volume',b=>b.work.volume],['Sinopse',b=>b.work.synopsis],
   ['Altura (cm)',b=>b.edition.dimensions.heightCm],['Largura (cm)',b=>b.edition.dimensions.widthCm],['Espessura (cm)',b=>b.edition.dimensions.thicknessCm],['Encadernação',b=>b.edition.binding],
   ['Conservação',b=>b.ownership.condition],['Posse',b=>b.ownership.status],['Destinatário do empréstimo',b=>b.ownership.loan.borrower],['Data do empréstimo',b=>b.ownership.loan.loanDate],['Data prevista de devolução',b=>b.ownership.loan.dueDate],['Notas do empréstimo',b=>b.ownership.loan.notes],

@@ -8,7 +8,7 @@
   <meta name="description" content="Book Lab — catálogo privado da sua biblioteca pessoal.">
   <title>Book Lab</title>
   <link rel="icon" type="image/svg+xml" href="favicon.svg">
-  <link rel="stylesheet" href="style.css?v=0.6.4">
+  <link rel="stylesheet" href="style.css?v=0.7.0">
 </head>
 <body>
   <a class="skip-link" href="#main-content" hidden>Pular para o catálogo</a>
@@ -23,7 +23,7 @@
       <p id="auth-status" class="auth-status">Verificando autenticação Google.</p>
       <p id="auth-error" class="auth-error" role="alert" hidden></p>
     </div>
-    <p class="auth-footer">Book Lab · v0.6.4 · Desenvolvido por thassio grisólia</p>
+    <p class="auth-footer">Book Lab · v0.7.0 · Desenvolvido por thassio grisólia</p>
   </section>
   <div id="app" class="app-shell" hidden>
     <header class="masthead">
@@ -33,7 +33,7 @@
           <div class="brand-separator" aria-hidden="true"></div>
           <a class="brand" href="./" aria-label="Book Lab, início">
             <img src="favicon.svg" alt="" width="46" height="46">
-            <span class="brand-wordmark">Book <strong>Lab</strong><small style="display:block;font:600 10px/1.15 system-ui;letter-spacing:.06em;color:var(--muted)">v0.6.4</small></span>
+            <span class="brand-wordmark">Book <strong>Lab</strong><small style="display:block;font:600 10px/1.15 system-ui;letter-spacing:.06em;color:var(--muted)">v0.7.0</small></span>
           </a>
         </div>
         <div class="header-actions" aria-label="Ferramentas do acervo">
@@ -76,6 +76,7 @@
         </div>
         <p id="inventory-summary" class="inventory-summary" aria-live="polite"></p>
         <div class="cover-tools"><div class="cover-tool-title"><strong>Capas digitais</strong><span id="cover-summary"></span></div><button id="btn-cover-scan" type="button" class="button button-primary">Buscar capas automaticamente</button><button id="btn-cover-stop" type="button" class="button button-outline" hidden>Pausar</button><p id="cover-progress" role="status" aria-live="polite"></p></div>
+        <div class="cover-tools inventory-tools"><div class="cover-tool-title"><strong>Inventário e arquivo histórico</strong><span id="scan-summary"></span></div><button id="btn-scan-next" class="button button-primary" type="button">Digitalizar próximo</button><input id="history-file" type="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" hidden><button id="btn-history" class="button button-outline" type="button">Conciliar planilha de 2010</button><button id="btn-history-archive" class="button button-outline" type="button" hidden>Reabrir arquivo histórico</button></div>
       </section>
 
       <section class="workspace" aria-label="Catálogo de livros">
@@ -110,12 +111,14 @@
               <label for="filter-edition">Situação da edição<select id="filter-edition"><option value="">Todas</option></select></label>
               <label for="filter-universe">Universo / saga<select id="filter-universe"><option value="">Todos</option></select></label>
               <label for="filter-theme">Tema / gênero<select id="filter-theme"><option value="">Todos</option></select></label>
+              <label for="filter-subject">Assunto da ficha catalográfica<select id="filter-subject"><option value="">Todos</option></select></label>
               <label for="filter-review-kind">Fila de revisão<select id="filter-review-kind"><option value="">Todas</option></select></label>
               <button id="btn-clear-filters" class="button button-outline" type="button">Limpar filtros</button>
             </div>
           </details>
         </div>
 
+        <div id="active-subject" class="active-subject" hidden><span>Assunto catalográfico: <strong id="active-subject-label"></strong></span><button id="btn-clear-subject" type="button" class="subject-chip" aria-label="Remover filtro de assunto">Limpar ×</button></div>
         <section id="view-catalog" class="view-panel" role="tabpanel" aria-labelledby="tab-catalog">
           <div id="empty-state" class="empty-state">
             <div class="empty-illustration" aria-hidden="true"><span></span><span></span><span></span><span></span><i></i></div>
@@ -164,7 +167,7 @@
     </main>
 
     <footer class="site-footer">
-      <span>Book Lab · v0.6.4</span>
+      <span>Book Lab · v0.7.0</span>
       <span>Desenvolvido por thassio grisólia</span>
     </footer>
   </div>
@@ -181,10 +184,12 @@
         <button id="btn-delete-book" type="button" class="button button-danger" hidden>Excluir exemplar</button>
         <button id="btn-cancel-book" type="button" class="button button-quiet">Cancelar</button>
         <button id="btn-save-book" type="submit" class="button button-primary">Salvar alterações</button>
+        <button id="btn-save-next" type="submit" class="button button-outline" hidden>Salvar e próximo</button>
       </footer>
     </form>
   </dialog>
+  <dialog id="history-dialog" class="book-dialog history-dialog" aria-labelledby="history-title"><header class="dialog-header"><div><span class="dialog-eyebrow">Arquivo histórico privado</span><h2 id="history-title">Conciliar a planilha de 2010</h2></div><button id="btn-history-close" type="button" class="icon-button" aria-label="Fechar">×</button></header><div class="book-editor"><p class="field-help">Confira cada sugestão. A planilha original não é alterada; registros sem correspondência vão para o arquivo histórico, nunca para o inventário físico. A importação não modifica empréstimos, capas ou quantidades.</p><div id="history-results"></div></div></dialog>
   <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
-  <script type="module" src="app.js?v=0.6.4"></script>
+  <script type="module" src="app.js?v=0.7.0"></script>
 </body>
 </html>
