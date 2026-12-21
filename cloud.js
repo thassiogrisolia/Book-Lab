@@ -1,6 +1,6 @@
 /** Book Lab — private Firebase auth and versioned Firestore synchronization.
  * The browser bundle contains only Firebase's public WEB configuration, never
- * a service-account key. No cloud writes run until a signed-in user explicitly calls push().
+ * a service-account key. Cloud writes require an authenticated, authorized UID.
  */
 import { normalizeCatalog } from './data.js';
 
@@ -209,6 +209,15 @@ export class CloudClient {
     return snap.exists() ? manifestInfo(snap.data()) : null;
   }
   async getRemoteManifest() { return this._readManifest(this._context()); }
+  /** Observe only the authorized account's small server manifest, not its chunks. */
+  watchManifest(onChange,onError=()=>{}) {
+    const ctx=this._context();
+    return this.f.onSnapshot(this._manifestRef(ctx.uid),{includeMetadataChanges:true},snap=>{
+      if(snap.metadata.fromCache||snap.metadata.hasPendingWrites)return;
+      try{this._assert(ctx);onChange(snap.exists()?manifestInfo(snap.data()):null);}
+      catch(error){if(error?.code!=='booklab/auth-changed')onError(error);}
+    },error=>{try{this._assert(ctx);onError(error);}catch{/* authorization changed */}});
+  }
 
   async pull() {
     const ctx = this._context(); const manifest = await this._readManifest(ctx);
