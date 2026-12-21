@@ -28,7 +28,7 @@ export function portraitCrop(w,h,target=2/3){
 // Conservative detection: only continuous near-neutral light/transparent bands
 // on opposing sides, with a meaningful improvement toward portrait proportions
 // (or a complete frame). No dark-area trimming; valid cover art may be black.
-export function detectBorderCrop(data,w,h){
+function strictBorderCrop(data,w,h){
   if(!data||w<48||h<48||data.length<w*h*4)return null;
   const neutral=(i)=>{
     const a=data[i+3],r=data[i],g=data[i+1],b=data[i+2];
@@ -69,6 +69,53 @@ export function detectBorderCrop(data,w,h){
   // Retain one pixel as a safety margin against compression/resampling.
   return normalizedCrop({left:Math.max(0,left-1)/w,right:Math.max(0,right-1)/w,top:Math.max(0,top-1)/h,bottom:Math.max(0,bottom-1)/h});
 }
+// Catalog thumbnails often use a white/gray background with a soft shadow,
+// rounded corners and slight asymmetry. Measure texture along the central
+// vertical axis rather than requiring every edge pixel to be pure white.
+export function detectSoftSideCrop(data,w,h){
+  if(!data||w<48||h<48||data.length<w*h*4||w/h<.84||w/h>1.23)return null;
+  const y0=Math.floor(h*.06),y1=Math.ceil(h*.94),len=y1-y0;
+  const stats=Array.from({length:w},(_,x)=>{
+    let sum=0,sq=0,neutral=0,visible=0;
+    for(let y=y0;y<y1;y++){
+      const i=(y*w+x)*4,a=data[i+3],r=data[i],g=data[i+1],b=data[i+2];
+      if(a<=12){neutral++;continue;}
+      const l=(r+g+b)/3;visible++;sum+=l;sq+=l*l;
+      if(Math.max(r,g,b)-Math.min(r,g,b)<=30&&l>=140)neutral++;
+    }
+    const mean=visible?sum/visible:255,std=visible?Math.sqrt(Math.max(0,sq/visible-mean*mean)):0;
+    return {mean,std,neutral:neutral/len,blank:neutral/len>=.94&&mean>=155&&std<=21};
+  });
+  const limit=Math.floor(w*.32),run=reverse=>{
+    let n=0;while(n<limit&&stats[reverse?w-1-n:n].blank)n++;
+    return n===limit?0:n;
+  };
+  let left=run(false),right=run(true);
+  if(left<Math.max(4,w*.045)||right<Math.max(4,w*.045)||Math.abs(left-right)>w*.115)return null;
+  const ratio=(w-left-right)/h;if(ratio<.48||ratio>.86||w/h-ratio<.12)return null;
+  // Require sustained texture directly inside both edges, not just isolated text.
+  const provesArt=(index,dir)=>{
+    const span=Math.max(4,Math.round(w*.045));let count=0;
+    for(let k=0;k<span;k++){
+      const s=stats[index+k*dir];if(s&&(s.std>=24||s.neutral<.72||s.mean<132))count++;
+    }
+    return count>=Math.ceil(span*.60);
+  };
+  if(!provesArt(left,1)||!provesArt(w-right-1,-1))return null;
+  // One sampled pixel of safety margin preserves the outermost artwork.
+  return normalizedCrop({left:Math.max(0,left-1)/w,right:Math.max(0,right-1)/w,top:0,bottom:0});
+}
+export function detectBorderCrop(data,w,h){return strictBorderCrop(data,w,h)||detectSoftSideCrop(data,w,h);}
+export function approximateSquareCrop(w,h,expectedRatio=2/3,estimated=true){
+  if(!Number.isFinite(w)||!Number.isFinite(h)||w<=0||h<=0)return null;
+  const raw=w/h,target=Number(expectedRatio);
+  // Only use geometric inference when a remote source refuses pixel access.
+  // Preserve known square books, portrait originals, and landscape images.
+  if(raw<.90||raw>1.18||!Number.isFinite(target)||target<.48||target>.80)return null;
+  const generousTarget=estimated?Math.max(.70,target):Math.min(.82,target+.025);
+  const crop=portraitCrop(w,h,generousTarget);
+  return crop.left>=.045&&crop.left<=.22?crop:null;
+}
 function readPixels(image){
   const scale=Math.min(1,256/Math.max(image.naturalWidth,image.naturalHeight));
   const w=Math.max(1,Math.round(image.naturalWidth*scale)),h=Math.max(1,Math.round(image.naturalHeight*scale));
@@ -103,12 +150,12 @@ function automaticCrop(src,displayImage){
 }
 // The inner viewport contains a full-resolution image placed proportionally.
 // No canvas export, proxy, new cover file, or distortion is introduced.
-export function createCoverFrame(src,alt,{crop=null,onError=null,onLoad=null,auto=true}={}){
+export function createCoverFrame(src,alt,{crop=null,onError=null,onLoad=null,auto=true,expectedRatio=2/3,estimated=true}={}){
   const outer=document.createElement('div');outer.className='cover-frame';
   const art=document.createElement('div');art.className='cover-art';
   const img=document.createElement('img');img.alt=alt;img.loading='lazy';img.decoding='async';img.referrerPolicy='no-referrer';
   art.append(img);outer.append(art);
-  let manual=normalizedCrop(crop),lastAuto=null,available=null,gen=0;
+  let manual=normalizedCrop(crop),lastAuto=null,available=null,approximate=false,gen=0;
   function paint(c){
     if(!img.naturalWidth||!img.naturalHeight)return;
     const frame=normalizedCrop(c)||ZERO,x=1-frame.left-frame.right,y=1-frame.top-frame.bottom;
@@ -122,13 +169,20 @@ export function createCoverFrame(src,alt,{crop=null,onError=null,onLoad=null,aut
     if(manual||!auto)return;
     if(available!==null)return;
     const result=await automaticCrop(src,img);if(id!==gen)return;
-    available=result.available;lastAuto=result.crop;paint(manual||lastAuto);
+    available=result.available;approximate=false;
+    // If dimensions confirm a square cover, never force a portrait frame.
+    const knownSquare=!estimated&&expectedRatio>=.86&&Math.abs(img.naturalWidth/img.naturalHeight-expectedRatio)<.18;
+    lastAuto=knownSquare?null:result.crop;
+    if(!knownSquare&&!lastAuto&&!result.available&&/^https:\/\//i.test(src)){
+      lastAuto=approximateSquareCrop(img.naturalWidth,img.naturalHeight,expectedRatio,estimated);approximate=!!lastAuto;
+    }
+    paint(manual||lastAuto);
     outer.dispatchEvent(new CustomEvent('coverframechange'));
   }
   outer.coverFrame={
     setCrop(value){manual=normalizedCrop(value);void apply();},
     getCrop(){return {...(manual||lastAuto||ZERO)};},
-    getInfo(){return {width:img.naturalWidth,height:img.naturalHeight,available,automatic:!!lastAuto,manual:!!manual};},
+    getInfo(){return {width:img.naturalWidth,height:img.naturalHeight,available,automatic:!!lastAuto,approximate,manual:!!manual};},
   };
   img.addEventListener('load',()=>{void apply();onLoad?.(img);outer.dispatchEvent(new CustomEvent('coverframechange'));});
   if(onError)img.addEventListener('error',onError,{once:true});
