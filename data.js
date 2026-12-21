@@ -211,6 +211,7 @@ export const getBookLocal = book => str(first(book?.ownership?.local, book?.loca
 export const getBookApproval = book => str(first(book?.workflow?.approval, book?.aprovacao)) || 'Pendente';
 export const getBookCoverStatus = book => str(first(book?.media?.coverStatus, book?.capa_status)) || 'Capa pendente';
 export const isApproved = book => ['aprovado', 'aprovada', 'confirmado', 'confirmada', 'homologado', 'homologada'].includes(searchable(getBookApproval(book)));
+export const isTrashed = book => typeof book?.workflow?.trashedAt === 'string' && book.workflow.trashedAt.trim() !== '';
 export const isLoaned = book => searchable(first(book?.ownership?.status, book?.status_posse, book?.situacao)).includes('emprest');
 
 /** A candidate cover URL must never be treated as the displayed cover. */
@@ -439,6 +440,9 @@ export class BookStore {
             combined.media.coverType = book.media.coverType;
             combined.media.coverStatus = book.media.coverStatus;
           }
+          // A merge is not an explicit trash/restore operation. Preserve the local decision.
+          if (isTrashed(existing)) combined.workflow.trashedAt = existing.workflow.trashedAt;
+          else delete combined.workflow.trashedAt;
           map.set(book.id,normalizeBook(combined));
         }
       }
@@ -452,11 +456,27 @@ export class BookStore {
     const b = normalizeBook(record);
     const index = this.books.findIndex(row => row.id === b.id);
     const prior = index >= 0 ? this.books[index] : null;
+    if (prior) {
+      if (isTrashed(prior)) b.workflow.trashedAt = prior.workflow.trashedAt;
+      else delete b.workflow.trashedAt;
+    }
     const editPaths = prior ? EDIT_ROOTS.flatMap(root=>changedPaths(prior[root],b[root],root)) : [];
     b.workflow.userEdits = cleanStrings([...arr(prior?.workflow?.userEdits),...arr(b.workflow.userEdits),...editPaths]);
     b.workflow.updatedAt = new Date().toISOString();
     if (index === -1) this.books.push(b); else this.books[index] = b;
     await this.save(); return b;
+  }
+  get activeBooks() { return this.books.filter(book => !isTrashed(book)); }
+  get trashedBooks() { return this.books.filter(isTrashed); }
+  async setTrashed(id, trashed) {
+    const book = this.get(id);
+    if (!book || isTrashed(book) === Boolean(trashed)) return false;
+    book.workflow = { ...book.workflow };
+    if (trashed) book.workflow.trashedAt = new Date().toISOString();
+    else delete book.workflow.trashedAt;
+    this.meta = { ...this.meta, localSync: { ...this.meta.localSync, revision: this.meta.localSync?.revision ?? null, dirty:true } };
+    await this.save();
+    return true;
   }
   async remove(id) {
     const index = this.books.findIndex(row => row.id === id);
@@ -471,7 +491,7 @@ export class BookStore {
   get(id) { return this.books.find(b => b.id === id) || null; }
   clearMemory() { this.books = []; this.meta = { schemaVersion: SCHEMA_VERSION }; }
   exportJSON() { return JSON.stringify({ schemaVersion: SCHEMA_VERSION, exportedAt: new Date().toISOString(), meta: this.meta, books: this.books }, null, 2); }
-  exportCSV() { return exportCSV(this.books); }
+  exportCSV() { return exportCSV(this.activeBooks); }
 }
 
 /** CSV uses semicolon and UTF-8 BOM (Excel pt-BR). Avoid formula injection. */

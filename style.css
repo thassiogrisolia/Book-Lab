@@ -316,3 +316,21 @@ select { width: 100%; min-height: 44px; padding: 10px 27px 10px 12px; border: 1p
   .room-front-placeholder { font-size: 10px; }
 }
 @media (prefers-reduced-motion: reduce) { .room-scene[data-perspective="true"] .room-cabinet { transform: none; } .room-book:hover .room-front,.room-book:focus-visible .room-front { transform: none; } }
+
+
+/* Recoverable deletion */
+.button-danger { color: #e8b4a8; border-color: #8b5a4c; background: transparent; margin-right: auto; }
+.button-danger:hover { color: #ffe0d7; background: #542e27; border-color: #ce9181; }
+.trash-count { color: var(--muted); font-size: .8em; font-variant-numeric: tabular-nums; }
+.trash-list { display: grid; gap: 10px; margin-top: 16px; }
+.trash-row { display: flex; justify-content: space-between; align-items: center; gap: 15px; padding: 16px; border: 1px solid var(--line); border-radius: 7px; background: var(--panel-soft); }
+.trash-details { min-width: 0; overflow-wrap: anywhere; }
+.trash-row .book-title { margin-bottom: 5px; }
+.trash-row .book-author, .trash-row .book-meta { margin: 3px 0; }
+@media (max-width: 740px) {
+  .view-nav { flex-wrap: wrap; }
+  .view-nav button { white-space: nowrap; }
+  .dialog-footer { flex-wrap: wrap; }
+  .dialog-footer .button { padding-inline: 9px; font-size: 12px; }
+  .trash-row { padding: 12px; }
+}

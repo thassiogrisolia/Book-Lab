@@ -10,9 +10,9 @@ Biblioteca pessoal: catálogo, prateleiras, revisão de exemplares e organizaç�
 - Catálogo e fotografias nunca estão incluídos nos arquivos públicos do aplicativo.
 - Cache de dispositivo isolado por conta; exportação de JSON/CSV para backup.
 - Sincronização expressa pelo usuário: enviar ou restaurar uma revisão da nuvem.
+- Excluir exemplar move a ficha à lixeira; restauração preserva o cadastro e as fotos. O catálogo e o CSV mostram somente fichas ativas; o JSON e a nuvem incluem a lixeira.
 
-**Não é uma publicação validada.** Ainda não há projeto Firebase/configuração real provisionados
-neste ambiente. Não use o processo de publicação antes de validar as etapas abaixo.
+**Ambiente de ensaio publicado.** Projeto Firebase dedicado configurado, com acesso autorizado e envio/recuperação de uma ficha de teste confirmados. A importação completa, a restauração das fotografias e a homologação dos fluxos funcionais permanecem pendentes.
 
 ## Configuração Firebase (uma vez)
 
@@ -59,6 +59,7 @@ neste ambiente. Não use o processo de publicação antes de validar as etapas a
 ## Como funciona a sincronização
 
 - Não há envio automático que possa sobrescrever mudanças concorrentes.
+- A lixeira conserva fichas no próprio snapshot; a contagem interna do manifesto inclui fichas na lixeira, ao contrário da interface. Importações em modo mesclagem preservam a decisão local de excluir ou restaurar fichas existentes. Não há expurgo automático ou eliminação de versões históricas.
 - Cada envio usa compressão gzip (quando disponível e menor), SHA-256 e partes de
   até 512 KiB, até 96 MiB por catálogo não comprimido. Cada parte cabe no limite do
   documento Firestore; campos de bytes ficam isentos de indexação.

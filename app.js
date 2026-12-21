@@ -1,4 +1,4 @@
-import { BookStore, filterBooks, getStats, getCollections, downloadText, isApproved, getConfirmedCover } from './data.js';
+import { BookStore, filterBooks, getStats, getCollections, downloadText, isApproved, getConfirmedCover } from './data.js?v=0.3';
 import { buildLibraryRoom, bookShape } from './shelves.js';
 
 const $ = id => document.getElementById(id);
@@ -81,7 +81,7 @@ function setSignedIn(user) {
 function clearPrivateUI() {
   dirty=false; currentBook=null;
   for(const dialog of document.querySelectorAll('dialog[open]')){if(dialog.close)dialog.close();else dialog.removeAttribute('open');}
-  for(const id of ['books-grid','shelves-grid','pending-grid','book-editor','collections-grid','room-scene','room-collection'])$(id)?.replaceChildren();
+  for(const id of ['books-grid','shelves-grid','pending-grid','book-editor','collections-grid','room-scene','room-collection','trash-list'])$(id)?.replaceChildren();
   if($('room-summary'))$('room-summary').textContent='';
   if($('room-page-status'))$('room-page-status').textContent='';
   if($('room-pagination'))$('room-pagination').hidden=true;
@@ -94,6 +94,7 @@ function clearPrivateUI() {
   if($('search-input'))$('search-input').value='';
   if($('dialog-title'))$('dialog-title').textContent='Ficha';
   if($('visible-count'))$('visible-count').textContent='0';
+  if($('trash-count'))$('trash-count').textContent='0';
   for(const id of ['stats-total','stats-confirmed','stats-covers','stats-pending'])if($(id))$(id).textContent='0';
   if($('toast')){$('toast').hidden=true;$('toast').textContent='';}
   activeView='catalog';
@@ -101,7 +102,7 @@ function clearPrivateUI() {
 const revisionOf = manifest => manifest?.revision ?? manifest?.cloudRevision ?? null;
 const syncState = () => store.meta?.localSync || {revision:null,dirty:!!store.books.length};
 function markCloudDirty(){store.meta={...store.meta,localSync:{revision:syncState().revision??null,dirty:true}};}
-function setSyncBusy(busy){syncBusy=busy;for(const id of ['btn-sync-pull','btn-sync-push','btn-import','btn-add-book','btn-logout','btn-save-book','import-file'])if($(id))$(id).disabled=busy||!authUser;updateSyncLabel();}
+function setSyncBusy(busy){syncBusy=busy;for(const id of ['btn-sync-pull','btn-sync-push','btn-import','btn-add-book','btn-logout','btn-save-book','btn-delete-book','import-file'])if($(id))$(id).disabled=busy||!authUser;updateSyncLabel();}
 function updateSyncLabel(){
   const node=$('sync-status');if(!node)return;
   if(!authUser){node.textContent='Login necessário';return;}
@@ -157,7 +158,7 @@ async function pushCloud(){
     const manifest=await cloud.getRemoteManifest();if(!sessionStill(epoch,uid))return;
     remoteManifest=manifest;const remote=revisionOf(manifest),base=syncState().revision??null;
     if(remote!==base){toast('A versão da nuvem mudou. Exporte um backup local e restaure a nuvem antes de mesclar; nenhum dado remoto foi sobrescrito.','error');return;}
-    if(!confirm(`Enviar ${localStore.books.length} fichas e suas fotos para o armazenamento privado da sua conta Google?`))return;
+    if(!confirm(`Enviar ${localStore.activeBooks.length} fichas ativas, ${localStore.trashedBooks.length} na lixeira e suas fotos para o armazenamento privado da sua conta Google?`))return;
     const payload=JSON.parse(localStore.exportJSON());delete payload.meta?.localSync;
     const next=await cloud.push(payload,{expectedRevision:base});if(!sessionStill(epoch,uid))return;
     remoteManifest=next;localStore.meta={...localStore.meta,localSync:{revision:revisionOf(next),dirty:false}};
@@ -304,7 +305,7 @@ function optionList(select, values) {
   if ([...select.options].some(o=>o.value===previous)) select.value=previous;
 }
 function refreshFilters() {
-  const books = store.books || [];
+  const books = store.activeBooks;
   optionList($('filter-location'),books.map(local));
   optionList($('filter-status'),books.map(approval));
   optionList($('filter-group'),books.map(group));
@@ -325,7 +326,7 @@ function filtered() {
   // The cover and loan options describe actual local availability, not merely an original reference or metadata claim.
   const exactCover = filters.coverStatus, exactLoan = filters.loanStatus;
   delete filters.coverStatus; delete filters.loanStatus;
-  let result = filterBooks(store.books,filters);
+  let result = filterBooks(store.activeBooks,filters);
   if (exactCover) result = result.filter(b=>coverStatus(b)===exactCover);
   if (exactLoan) result = result.filter(b=>loan(b)===(exactLoan==='Emprestado'));
   const s = filters.sort;
@@ -356,8 +357,8 @@ function emptyGrid(target,message) {
 }
 
 function updateStats() {
-  const stats=getStats(store.books,store.meta);
-  const values={total:stats.total,confirmed:stats.confirmed,covers:store.books.filter(book=>!!coverImage(book)).length,pending:store.books.filter(needsReview).length};
+  const books=store.activeBooks, stats=getStats(books,store.meta);
+  const values={total:stats.total,confirmed:stats.confirmed,covers:books.filter(book=>!!coverImage(book)).length,pending:books.filter(needsReview).length};
   for(const [key,value] of Object.entries(values)) {const node=$('stats-'+key);if(node)node.textContent=String(value??0);}
   if ($('storage-status')) $('storage-status').textContent=store.storageStatus || 'Dados locais neste navegador';
   updateSyncLabel();
@@ -392,9 +393,9 @@ function roomSlot(item) {
 function renderRoom(data) {
   const scene=$('room-scene'), select=$('room-collection');if(!scene||!select)return;
   const mode=$('room-grouping')?.value||'collection', gapControl=$('room-gaps'),optionalControl=$('room-optional');
-  const gaps=mode!=='location'&&!!gapControl?.checked,optionalAllowed=gaps&&data.length===store.books.length&&store.books.length>0;
+  const gaps=mode!=='location'&&!!gapControl?.checked,optionalAllowed=gaps&&data.length===store.activeBooks.length&&store.activeBooks.length>0;
   if(gapControl)gapControl.disabled=mode==='location';if(optionalControl)optionalControl.disabled=!optionalAllowed;
-  const rooms=buildLibraryRoom(data,store.books,store.meta?.collectionGaps?.gaps,mode,gaps,optionalAllowed&&optionalControl.checked);
+  const rooms=buildLibraryRoom(data,store.activeBooks,store.meta?.collectionGaps?.gaps,mode,gaps,optionalAllowed&&optionalControl.checked);
   const previous=roomName, found=rooms.findIndex(r=>r.name===previous), index=Math.max(0,found);
   select.replaceChildren();
   if(!rooms.length){select.add(new Option('Nenhuma estante',''));roomName='';roomPage=0;}
@@ -428,11 +429,13 @@ function renderRoom(data) {
 
 function render() {
   if(!authUser)return;
-  const data=filtered(), total=store.books.length;
-  const count=$('visible-count');if(count)count.textContent=String(data.length);
+  const data=filtered(), total=store.activeBooks.length, trash=store.trashedBooks;
+  const count=$('visible-count');if(count)count.textContent=String(activeView==='trash'?trash.length:data.length);
+  if($('trash-count'))$('trash-count').textContent=String(trash.length);
+  if($('catalog-toolbar'))$('catalog-toolbar').hidden=activeView==='trash';
   const empty=$('empty-state'); if(empty)empty.hidden=total!==0;
   const grid=$('books-grid'); if(grid)grid.hidden=total===0;
-  for(const view of ['catalog','shelves','pending','room']) {
+  for(const view of ['catalog','shelves','pending','room','trash']) {
     const page=$('view-'+view);if(page)page.hidden=activeView!==view;
   }
   for(const button of document.querySelectorAll('[data-view]')) {
@@ -459,6 +462,8 @@ function render() {
     }
   } else if(activeView==='room') {
     renderRoom(data);
+  } else if(activeView==='trash') {
+    renderTrash(trash);
   } else if(activeView==='pending') {
     const pending=$('pending-grid');if(pending){
       const needs=data.filter(needsReview);
@@ -480,6 +485,37 @@ function render() {
     }));
   }
   updateStats();
+}
+
+function renderTrash(books) {
+  const target=$('trash-list');if(!target)return;
+  if(!books.length){emptyGrid(target,'A lixeira está vazia.');return;}
+  target.replaceChildren(...books.slice().sort((a,b)=>clean(b.workflow.trashedAt).localeCompare(clean(a.workflow.trashedAt))).map(book=>{
+    const row=el('article','trash-row'), details=el('div','trash-details');
+    const removed=new Date(book.workflow.trashedAt);
+    const removedLabel=Number.isNaN(removed.getTime())?'Na lixeira':'Excluído em '+removed.toLocaleString('pt-BR');
+    details.append(el('h3','book-title',title(book)),el('p','book-author',authors(book)||'Autoria a confirmar'),el('p','book-meta',removedLabel));
+    const restore=el('button','button button-outline','Restaurar');restore.type='button';restore.disabled=syncBusy;
+    restore.setAttribute('aria-label','Restaurar '+title(book));restore.onclick=()=>changeTrash(bookId(book),false);
+    row.append(details,restore);return row;
+  }));
+}
+async function changeTrash(id, trashed) {
+  if(!authUser||syncBusy)return;
+  const localStore=store, book=localStore.get(id);
+  if(!book)return;
+  if(trashed && !confirm('Mover "'+title(book)+'" para a lixeira?'+(dirty?' Alterações não salvas na ficha serão descartadas.':'')+' Você poderá restaurá-lo depois.'))return;
+  const epoch=authEpoch, uid=authUser.uid;
+  setSyncBusy(true);
+  try {
+    const changed=await localStore.setTrashed(id,trashed);if(!sessionStill(epoch,uid)||!changed)return;
+    if(trashed)closeEditor(true);
+    toast(trashed?'Exemplar movido para a lixeira.':'Exemplar restaurado.');
+  }catch(error){
+    if(sessionStill(epoch,uid)){if(trashed)closeEditor(true);toast('Não foi possível salvar a alteração no navegador: '+error.message,'error');}
+  }finally{
+    if(sessionStill(epoch,uid)){setSyncBusy(false);refreshFilters();render();}
+  }
 }
 
 function renderCollectionGaps(target) {
@@ -645,8 +681,9 @@ function newRecord() {
 
 function openBook(id=null) {
   if(!authUser||syncBusy)return;
-  const original=id?store.books.find(b=>bookId(b)===id):newRecord();if(!original)return;
+  const original=id?store.activeBooks.find(b=>bookId(b)===id):newRecord();if(!original)return;
   currentBook=clone(original);creating=!id;dirty=false;
+  if($('btn-delete-book'))$('btn-delete-book').hidden=creating;
   const dialog=$('book-dialog'),editor=$('book-editor'); if(!dialog||!editor)return;
   const heading=$('dialog-title')||$('book-dialog-title');if(heading)heading.textContent=creating?'Nova ficha':title(currentBook);
   editor.replaceChildren();
@@ -742,7 +779,7 @@ async function handleImport(file){
 
 function exportFile(file){
   if(!authUser)return;
-  if(!store.books.length){toast('Importe ou cadastre fichas antes de exportar.','error');return;}
+  if(!(file==='json'?store.books.length:store.activeBooks.length)){toast('Importe ou cadastre fichas antes de exportar.','error');return;}
   const name=`Book-Lab-${new Date().toISOString().slice(0,10)}.`+file;
   try{const text=file==='json'?store.exportJSON():store.exportCSV();downloadText(name,text,file==='json'?'application/json':'text/csv;charset=utf-8');toast('Arquivo exportado.');}catch(error){toast('Não foi possível exportar: '+error.message,'error');}
 }
@@ -792,6 +829,7 @@ async function init(){
   for(const [id,step] of [['room-page-prev',-1],['room-page-next',1]])$(id)?.addEventListener('click',()=>{roomPage+=step;render();$('room-scene')?.scrollIntoView({block:'start'});});
   window.addEventListener('resize',()=>{if(activeView==='room'&&authUser&&columnsForRoom()!==roomColumnCount)render();});
   $('book-form')?.addEventListener('submit',saveEditor);
+  $('btn-delete-book')?.addEventListener('click',()=>{if(currentBook&&!creating)void changeTrash(bookId(currentBook),true);});
   for(const id of ['btn-cancel-book','btn-close-dialog'])$(id)?.addEventListener('click',()=>closeEditor());
   $('book-dialog')?.addEventListener('cancel',event=>{event.preventDefault();closeEditor();});
   try{

@@ -8,7 +8,7 @@
   <meta name="description" content="Book Lab — catálogo privado da sua biblioteca pessoal.">
   <title>Book Lab</title>
   <link rel="icon" type="image/svg+xml" href="favicon.svg">
-  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="style.css?v=0.3">
 </head>
 <body>
   <a class="skip-link" href="#main-content" hidden>Pular para o catálogo</a>
@@ -83,11 +83,12 @@
             <button id="tab-shelves" data-view="shelves" role="tab" aria-selected="false" aria-controls="view-shelves" type="button"><span class="nav-icon shelf-icon" aria-hidden="true"></span> Prateleiras</button>
             <button id="tab-pending" data-view="pending" role="tab" aria-selected="false" aria-controls="view-pending" type="button"><span class="nav-icon dot-icon" aria-hidden="true"></span> Revisão</button>
             <button id="tab-room" data-view="room" role="tab" aria-selected="false" aria-controls="view-room" type="button"><span class="nav-icon room-icon" aria-hidden="true"></span> Biblioteca 3D</button>
+            <button id="tab-trash" data-view="trash" role="tab" aria-selected="false" aria-controls="view-trash" type="button">Lixeira <span id="trash-count" class="trash-count">0</span></button>
           </nav>
           <div class="results-counter"><span id="visible-count" aria-live="polite">0</span><span> fichas exibidas</span></div>
         </div>
 
-        <div class="toolbar" aria-label="Pesquisa e filtros">
+        <div id="catalog-toolbar" class="toolbar" aria-label="Pesquisa e filtros">
           <div class="search-field">
             <label class="sr-only" for="search-input">Buscar no catálogo</label>
             <span class="search-icon" aria-hidden="true"></span>
@@ -144,6 +145,10 @@
           </div>
           <p id="room-note" class="room-note">Capas frontais disponíveis; dimensões visuais aproximadas. Espaços vazios indicam lacunas de catálogo, não ausência física confirmada.</p>
         </section>
+        <section id="view-trash" class="view-panel" role="tabpanel" aria-labelledby="tab-trash" hidden>
+          <p class="field-help">Os exemplares na lixeira não aparecem no acervo. Restaure-os quando necessário. A lixeira acompanha o backup JSON e a sincronização privada.</p>
+          <div id="trash-list" class="trash-list"></div>
+        </section>
         <section id="view-pending" class="view-panel" role="tabpanel" aria-labelledby="tab-pending" hidden>
           <div id="pending-grid" class="pending-grid book-grid"></div>
         </section>
@@ -164,12 +169,13 @@
       </header>
       <div id="book-editor" class="book-editor"></div>
       <footer class="dialog-footer">
+        <button id="btn-delete-book" type="button" class="button button-danger" hidden>Excluir exemplar</button>
         <button id="btn-cancel-book" type="button" class="button button-quiet">Cancelar</button>
         <button id="btn-save-book" type="submit" class="button button-primary">Salvar alterações</button>
       </footer>
     </form>
   </dialog>
   <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
-  <script type="module" src="app.js"></script>
+  <script type="module" src="app.js?v=0.3"></script>
 </body>
 </html>
