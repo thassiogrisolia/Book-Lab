@@ -2,6 +2,7 @@ import { BookStore, filterBooks, getStats, getCollections, downloadText, isAppro
 import {coverURL,knownISBN,lookupKey,priorCover,rankCovers,batchLookup,exactBatchLookup,singleLookup,resolveAutomatic,selectedCover,recognizeCover,recognizedISBN,setGoogleBooksKey,COVER_ENGINE} from './covers.js?v=0.6';
 import { buildLibraryRoom, bookShape } from './shelves.js';
 import {createCoverFrame,savedCrop,cropSource,normalizedCrop,portraitCrop,clearCoverFrameCache} from './cover-frame.js?v=0.6.2';
+import {syncDecision,sendDelay,retryDelay,permanentSyncError} from './sync-policy.js?v=0.6.3';
 
 const $ = id => document.getElementById(id);
 const el = (tag, cls, value) => {
@@ -65,6 +66,7 @@ let cloud = null, authUser = null, authEpoch = 0, remoteManifest = null, syncBus
 let activeView = 'catalog', currentBook = null, creating = false, dirty = false;
 let roomName='', roomPerspective=true, roomPage=0, roomColumnCount=0;
 let toastTimer,coverScan=null,editorCoverSearch=null;
+let autoTimer=null,manifestStop=null,checkInFlight=false,forceManifestCheck=false,retryAt=0,failures=0,lastLocalChange=0,lastPush=0,autoBlocked='';
 const brokenCoverUrls=new Set();
 const baseFilters = new Map([
   ['filter-location','local'], ['filter-status','approval'], ['filter-group','group'],
@@ -136,27 +138,113 @@ function clearPrivateUI() {
 }
 const revisionOf = manifest => manifest?.revision ?? manifest?.cloudRevision ?? null;
 const syncState = () => store.meta?.localSync || {revision:null,dirty:!!store.books.length};
-function markCloudDirty(){store.meta={...store.meta,localSync:{revision:syncState().revision??null,dirty:true}};}
-function setSyncBusy(busy,label='Processando…'){syncBusy=busy;busyLabel=label;for(const id of ['btn-sync-pull','btn-sync-push','btn-import','btn-add-book','btn-logout','btn-save-book','btn-delete-book','btn-cover-scan','import-file'])if($(id))$(id).disabled=busy||!authUser;for(const button of document.querySelectorAll('#trash-list button'))button.disabled=busy||!authUser;updateSyncLabel();}
+const online=()=>typeof navigator==='undefined'||navigator.onLine!==false;
+function decision(){const local=syncState();return syncDecision({localRevision:local.revision??null,dirty:!!local.dirty,hasBooks:!!store.books.length,remoteKnown:remoteManifest!==undefined,remoteRevision:revisionOf(remoteManifest)});}
+function markCloudDirty(){lastLocalChange=Date.now();store.meta={...store.meta,localSync:{...syncState(),revision:syncState().revision??null,dirty:true}};}
+function clearAutoTimer(){if(autoTimer!==null)clearTimeout(autoTimer);autoTimer=null;}
+function stopAutoSync(){clearAutoTimer();manifestStop?.();manifestStop=null;checkInFlight=false;forceManifestCheck=false;retryAt=0;failures=0;lastLocalChange=0;lastPush=0;autoBlocked='';}
+function setSyncBusy(busy,label='Processando…'){
+  syncBusy=busy;busyLabel=label;if(busy)clearAutoTimer();
+  for(const id of ['btn-sync-pull','btn-sync-push','btn-import','btn-add-book','btn-logout','btn-save-book','btn-delete-book','btn-cover-scan','import-file'])if($(id))$(id).disabled=busy||!authUser;
+  for(const button of document.querySelectorAll('#trash-list button'))button.disabled=busy||!authUser;
+  updateSyncLabel();if(!busy)scheduleAutoSync();
+}
 function updateSyncLabel(){
   const node=$('sync-status');if(!node)return;
   if(!authUser){node.textContent='Login necessário';return;}
   if(syncBusy){node.textContent=busyLabel;return;}
-  if(remoteManifest===undefined){node.textContent='Nuvem indisponível — dados locais';return;}
-  const local=syncState(), remote=revisionOf(remoteManifest);
-  if(remote!==null&&local.revision!==remote){node.textContent=local.dirty?'Divergência — revisar antes de sincronizar':'Atualização disponível na nuvem';return;}
-  if(local.dirty){node.textContent='Alterações locais pendentes de envio';return;}
-  node.textContent=remote===null?'Nuvem privada — sem catálogo salvo':'Sincronizado com a nuvem privada';
+  if(!online()){node.textContent='Sem conexão — dados locais preservados';return;}
+  const local=syncState(),action=decision();
+  if(action==='conflict'){node.textContent='Divergência — versões preservadas; exporte e revise';return;}
+  if(autoBlocked){node.textContent='Sincronização automática pausada — '+autoBlocked;return;}
+  if(action==='check'){node.textContent='Nuvem indisponível — reconexão automática';return;}
+  if(action==='pull'){node.textContent='Atualização na nuvem — '+(currentBook?'aguardando fechar a ficha':'recebimento automático');return;}
+  if(local.dirty){node.textContent='Alterações locais — envio automático '+(currentBook?'após fechar a ficha':'em breve');return;}
+  node.textContent=revisionOf(remoteManifest)===null?'Nuvem privada — sem catálogo salvo':'Sincronizado com a nuvem privada · automático';
 }
 function sessionStill(epoch,uid){return authEpoch===epoch&&authUser?.uid===uid;}
+function automaticAllowed(){return !!authUser&&!syncBusy&&!currentBook&&!checkInFlight&&online()&&!autoBlocked;}
+function delayForSend(){return sendDelay({now:Date.now(),lastEdit:lastLocalChange,lastPush,remoteUpdatedAt:remoteManifest?.updatedAt,packedLength:remoteManifest?.packedLength||0});}
+function scheduleAutoSync({check=false}={}){
+  if(check)forceManifestCheck=true;
+  clearAutoTimer();
+  if(autoBlocked==='o navegador não gravou as alterações'&&syncState().dirty&&!String(store.storageStatus).startsWith('Memória'))autoBlocked='';
+  if(!automaticAllowed()){updateSyncLabel();return;}
+  // Never publish an in-memory mutation after a local persistence failure.
+  if(syncState().dirty&&store.books.length&&String(store.storageStatus).startsWith('Memória')){
+    autoBlocked='o navegador não gravou as alterações';updateSyncLabel();return;
+  }
+  const action=decision();let wait=-1;
+  if(forceManifestCheck||action==='check')wait=0;
+  else if(action==='pull')wait=350;
+  else if(action==='push')wait=delayForSend();
+  if(wait<0){updateSyncLabel();return;}
+  wait=Math.max(wait,retryAt-Date.now(),0);
+  autoTimer=setTimeout(()=>{autoTimer=null;void runAutoSync();},wait);
+  updateSyncLabel();
+}
+function acceptManifest(manifest,{fromWatch=false}={}){
+  const prev=revisionOf(remoteManifest),next=revisionOf(manifest);
+  // A listener can deliver an older server snapshot just after our own commit.
+  // Confirm a missing/regressed pointer via an independent server read.
+  if(fromWatch&&prev!==null&&(next===null||next<prev)){forceManifestCheck=true;return;}
+  remoteManifest=manifest;
+}
+function syncFailure(error,{manual=false,watch=false}={}){
+  const previous=failures;failures++;
+  const permanent=permanentSyncError(error);
+  if(permanent)autoBlocked=error?.code?.includes('resource-exhausted')?'limite de armazenamento ou operações da nuvem':error?.message||'verifique a configuração e tente manualmente';
+  else retryAt=Date.now()+retryDelay(failures);
+  remoteManifest=undefined;forceManifestCheck=true;
+  if(manual||(!watch&&previous===0))toast('Sincronização '+(permanent?'pausada':'pendente')+': '+(error?.message||'conexão indisponível')+'. Dados locais preservados.','error');
+  updateSyncLabel();
+}
+function syncSucceeded(){failures=0;retryAt=0;autoBlocked='';}
+function startManifestWatch(){
+  if(!authUser||manifestStop||typeof cloud?.watchManifest!=='function')return;
+  const epoch=authEpoch,uid=authUser.uid;
+  try{
+    manifestStop=cloud.watchManifest(manifest=>{
+      if(!sessionStill(epoch,uid))return;
+      acceptManifest(manifest,{fromWatch:true});scheduleAutoSync();
+    },error=>{
+      if(!sessionStill(epoch,uid))return;
+      manifestStop?.();manifestStop=null;
+      syncFailure(error,{watch:true});scheduleAutoSync();
+    });
+  }catch(error){syncFailure(error,{watch:true});scheduleAutoSync();}
+}
+async function runAutoSync(){
+  if(!automaticAllowed())return;
+  if(!forceManifestCheck&&decision()==='push'&&delayForSend()>0){scheduleAutoSync();return;}
+  if(forceManifestCheck||decision()==='check'){
+    const epoch=authEpoch,uid=authUser.uid;
+    forceManifestCheck=false;checkInFlight=true;
+    try{
+      const manifest=await cloud.getRemoteManifest();
+      if(!sessionStill(epoch,uid))return;
+      if(syncBusy){forceManifestCheck=true;return;}
+      acceptManifest(manifest);
+      startManifestWatch();
+      if(decision()==='idle')syncSucceeded();
+    }catch(error){if(sessionStill(epoch,uid))syncFailure(error,{watch:true});}
+    finally{if(sessionStill(epoch,uid)){checkInFlight=false;scheduleAutoSync();}}
+    return;
+  }
+  const action=decision();
+  if(action==='push')await pushCloud({automatic:true});
+  else if(action==='pull')await pullCloud({automatic:true});
+}
 async function restoreRemote(localStore,payload,manifest){
   if(!payload)throw new Error('Nenhum catálogo foi encontrado na nuvem.');
   const revision=revisionOf(payload)??revisionOf(manifest);
-  const catalog={...payload,meta:{...(payload.meta||{}),localSync:{revision,dirty:false}}};
-  await localStore.import(catalog,{merge:false});
+  const priorBooks=localStore.books,priorMeta=localStore.meta;
+  const catalog={...payload,meta:{...(payload.meta||{}),localSync:{revision,dirty:false,lastPushAt:priorMeta?.localSync?.lastPushAt||0}}};
+  try{await localStore.import(catalog,{merge:false});}
+  catch(error){localStore.books=priorBooks;localStore.meta=priorMeta;throw error;}
 }
 async function activateAccount(user){
-  const epoch=++authEpoch;authUser=null;syncBusy=false;remoteManifest=null;
+  const epoch=++authEpoch;stopAutoSync();authUser=null;syncBusy=false;remoteManifest=null;
   setSignedOut({message:user?'Abrindo seu acervo privado…':'Entre com sua conta Google para acessar o acervo.'});
   clearPrivateUI();store=new BookStore({persistence:false});
   if(!user?.uid){if($('btn-login'))$('btn-login').disabled=!cloud;return;}
@@ -173,47 +261,63 @@ async function activateAccount(user){
     try{
       manifest=await cloud.getRemoteManifest();
       if(authEpoch!==epoch)return;
-      if(!localStore.books.length&&manifest){
+      if(!localStore.books.length&&!localStore.meta?.localSync?.dirty&&manifest){
         const payload=await cloud.pull();if(authEpoch!==epoch)return;
         await restoreRemote(localStore,payload,manifest);
+        manifest={...manifest,revision:revisionOf(payload)??revisionOf(manifest)};
       }
     }catch(error){manifest=undefined;setAuthStatus('Acervo local disponível.',error.message||'A nuvem está indisponível.');}
     if(authEpoch!==epoch)return;
     authUser=user;store=localStore;remoteManifest=manifest;
-    setSignedIn(user);setSyncBusy(false);refreshFilters();render();
-    if(manifest===undefined)toast('Nuvem indisponível. Alterações locais permanecem privadas; tente sincronizar novamente.','error');
+    lastPush=Number(localStore.meta?.localSync?.lastPushAt)||0;
+    if(syncState().dirty)lastLocalChange=Date.now();
+    setSignedIn(user);setSyncBusy(false);refreshFilters();render();startManifestWatch();
+    if(manifest===undefined)toast('Nuvem indisponível. O Book Lab tentará reconectar automaticamente.','error');
   }catch(error){if(authEpoch!==epoch)return;setSignedOut({message:'Não foi possível abrir seu acervo.',error:error.message||'Erro ao acessar o armazenamento.'});if($('btn-login'))$('btn-login').disabled=false;}
 }
-async function pushCloud(){
-  if(!authUser||syncBusy)return;
+async function pushCloud({automatic=false}={}){
+  if(!authUser||syncBusy||(automatic&&currentBook))return;
+  if(automatic&&decision()!=='push')return;
   const epoch=authEpoch,uid=authUser.uid,localStore=store;
-  if(!localStore.books.length){toast('Não envie um catálogo vazio sobre uma versão remota.','error');return;}
-  setSyncBusy(true,'Sincronizando…');
+  if(!localStore.books.length){if(!automatic)toast('Não envie um catálogo vazio sobre uma versão remota.','error');return;}
+  if(!automatic){autoBlocked='';retryAt=0;}
+  setSyncBusy(true,automatic?'Enviando alterações automaticamente…':'Sincronizando…');
   try{
     const manifest=await cloud.getRemoteManifest();if(!sessionStill(epoch,uid))return;
     remoteManifest=manifest;const remote=revisionOf(manifest),base=syncState().revision??null;
     if(remote!==base){toast('A versão da nuvem mudou. Exporte um backup local e restaure a nuvem antes de mesclar; nenhum dado remoto foi sobrescrito.','error');return;}
-    if(!confirm(`Enviar ${localStore.activeBooks.length} fichas ativas, ${localStore.trashedBooks.length} na lixeira e suas fotos para o armazenamento privado da sua conta Google?`))return;
-    const payload=JSON.parse(localStore.exportJSON());delete payload.meta?.localSync;
+    if(!automatic&&!confirm(`Enviar ${localStore.activeBooks.length} fichas ativas, ${localStore.trashedBooks.length} na lixeira e suas fotos para o armazenamento privado da sua conta Google?`))return;
+    const payload={books:localStore.books,meta:{...localStore.meta}};delete payload.meta.localSync;
     const next=await cloud.push(payload,{expectedRevision:base});if(!sessionStill(epoch,uid))return;
-    remoteManifest=next;localStore.meta={...localStore.meta,localSync:{revision:revisionOf(next),dirty:false}};
-    try{await localStore.save();}catch(error){if(sessionStill(epoch,uid))toast('Envio concluído, mas o navegador não conseguiu salvar o controle local da sincronização.','error');return;}
-    if(sessionStill(epoch,uid))toast('Acervo sincronizado com sua conta Google.');
-  }catch(error){if(sessionStill(epoch,uid)){remoteManifest=undefined;toast('Não foi possível enviar: '+(error.message||'erro na sincronização'),'error');}}
+    // Never regress a newer manifest already received by the listener.
+    if(remoteManifest===undefined||revisionOf(remoteManifest)===null||revisionOf(remoteManifest)<=revisionOf(next))remoteManifest=next;
+    lastPush=Date.now();syncSucceeded();
+    localStore.meta={...localStore.meta,localSync:{revision:revisionOf(next),dirty:false,lastPushAt:lastPush}};
+    try{await localStore.save();}catch(error){if(sessionStill(epoch,uid)){autoBlocked='o navegador não gravou o controle local';toast('Envio concluído, mas o navegador não conseguiu salvar o controle local da sincronização.','error');}return;}
+    if(sessionStill(epoch,uid)&&!automatic)toast('Acervo sincronizado com sua conta Google.');
+  }catch(error){if(sessionStill(epoch,uid))syncFailure(error,{manual:!automatic});}
   finally{if(sessionStill(epoch,uid))setSyncBusy(false);}
 }
-async function pullCloud(){
-  if(!authUser||syncBusy)return;
+async function pullCloud({automatic=false}={}){
+  if(!authUser||syncBusy||(automatic&&currentBook))return;
+  if(automatic&&decision()!=='pull')return;
   const epoch=authEpoch,uid=authUser.uid,localStore=store;
-  setSyncBusy(true,'Restaurando da nuvem…');
+  if(!automatic){autoBlocked='';retryAt=0;}
+  setSyncBusy(true,automatic?'Recebendo atualização automaticamente…':'Restaurando da nuvem…');
   try{
     const manifest=await cloud.getRemoteManifest();if(!sessionStill(epoch,uid))return;remoteManifest=manifest;
-    if(!manifest){toast('A conta ainda não possui catálogo na nuvem.');return;}
-    if(localStore.books.length&&!confirm('Restaurar a versão da nuvem substituirá o acervo local. Exporte um backup JSON antes se precisar preservar as alterações. Continuar?'))return;
+    if(!manifest){if(!automatic)toast('A conta ainda não possui catálogo na nuvem.');return;}
+    if(automatic&&decision()!=='pull')return;
+    if(!automatic&&localStore.books.length&&!confirm('Restaurar a versão da nuvem substituirá o acervo local. Exporte um backup JSON antes se precisar preservar as alterações. Continuar?'))return;
     const payload=await cloud.pull();if(!sessionStill(epoch,uid))return;
+    // The pull reads a manifest again and may have returned a later revision.
+    // Never auto-restore an older/equal revision or any dirty local catalogue.
+    if(automatic&&(syncState().dirty||revisionOf(payload)===null||revisionOf(payload)<=(syncState().revision??0)))return;
     await restoreRemote(localStore,payload,manifest);if(!sessionStill(epoch,uid))return;
-    remoteManifest={...manifest,revision:revisionOf(payload)??revisionOf(manifest)};refreshFilters();render();toast('Versão privada restaurada.');
-  }catch(error){if(sessionStill(epoch,uid)){remoteManifest=undefined;toast('Não foi possível restaurar: '+(error.message||'erro na sincronização'),'error');}}
+    const restored=revisionOf(payload)??revisionOf(manifest);
+    if(remoteManifest===undefined||revisionOf(remoteManifest)===null||revisionOf(remoteManifest)<=restored)remoteManifest={...manifest,revision:restored};
+    syncSucceeded();refreshFilters();render();if(!automatic)toast('Versão privada restaurada.');
+  }catch(error){if(sessionStill(epoch,uid))syncFailure(error,{manual:!automatic});}
   finally{if(sessionStill(epoch,uid))setSyncBusy(false);}
 }
 
@@ -569,7 +673,7 @@ async function changeTrash(id, trashed) {
   const epoch=authEpoch, uid=authUser.uid;
   setSyncBusy(true);
   try {
-    const changed=await localStore.setTrashed(id,trashed);if(!sessionStill(epoch,uid)||!changed)return;
+    const changed=await localStore.setTrashed(id,trashed);if(!sessionStill(epoch,uid)||!changed)return;lastLocalChange=Date.now();
     if(trashed)closeEditor(true);
     toast(trashed?'Exemplar movido para a lixeira.':'Exemplar restaurado.');
   }catch(error){
@@ -817,7 +921,7 @@ async function smartCovers(){
     if(sessionStill(epoch,uid)){
       const remaining=books.filter(b=>!coverImage(b)).length,paused=controller.signal.aborted||done<books.length,partial=providerErrors.size>0;
       const tail=paused?'Busca pausada.':partial?'Busca executada com fontes indisponíveis.':'Busca concluída.';
-      if(progress)progress.textContent=tail+' '+found+' capas localizadas automaticamente; '+remaining+' pendentes; '+options+' com alternativas para conferir.'+(partial?' Uma ou mais fontes limitaram o acesso. Repita depois para continuar.':'')+(paused?' Clique em buscar para retomar.':'')+' Envie à nuvem para guardar as alterações.';
+      if(progress)progress.textContent=tail+' '+found+' capas localizadas automaticamente; '+remaining+' pendentes; '+options+' com alternativas para conferir.'+(partial?' Uma ou mais fontes limitaram o acesso. Repita depois para continuar.':'')+(paused?' Clique em buscar para retomar.':'')+' As alterações serão sincronizadas automaticamente.';
       toast(tail+' '+found+' capas localizadas.');
     }
   }catch(error){if(sessionStill(epoch,uid)){await save().catch(()=>{});toast('Busca interrompida: '+error.message,'error');}}
@@ -1065,7 +1169,7 @@ function openBook(id=null) {
 }
 
 function setDirty(){dirty=true;}
-function closeEditor(force=false){if(syncBusy&&!force)return;if(dirty&&!force&&!confirm('Descartar alterações não salvas?'))return;editorCoverSearch?.abort();editorCoverSearch=null;dirty=false;currentBook=null;if($('editor-feedback')){$('editor-feedback').hidden=true;$('editor-feedback').textContent='';}const dialog=$('book-dialog');if(dialog?.close)dialog.close();else dialog?.removeAttribute('open');}
+function closeEditor(force=false){if(syncBusy&&!force)return;if(dirty&&!force&&!confirm('Descartar alterações não salvas?'))return;editorCoverSearch?.abort();editorCoverSearch=null;dirty=false;currentBook=null;if($('editor-feedback')){$('editor-feedback').hidden=true;$('editor-feedback').textContent='';}const dialog=$('book-dialog');if(dialog?.close)dialog.close();else dialog?.removeAttribute('open');scheduleAutoSync();}
 async function saveEditor(event){
   event.preventDefault();
   if(!currentBook||!authUser)return;
@@ -1120,7 +1224,7 @@ async function saveEditor(event){
   if(saved&&sessionStill(epoch,uid)){
     closeEditor(true);
     try{refreshFilters();render();}catch(error){toast('Ficha gravada no navegador, mas a lista não pôde ser atualizada. Reabra o Book Lab.','error');return;}
-    toast(wasCreating?'Ficha adicionada. Envie à nuvem para sincronizar.':'Ficha atualizada. Envie à nuvem para sincronizar.');
+    toast(wasCreating?'Ficha adicionada. Sincronização automática programada.':'Ficha atualizada. Sincronização automática programada.');
   }
 }
 
@@ -1182,8 +1286,11 @@ async function init(){
     if(syncState().dirty&&!confirm('Existem alterações locais não enviadas à nuvem. Elas permanecerão somente neste navegador para esta conta. Sair?'))return;
     try{await cloud.signOut();if(authUser)await activateAccount(null);}catch(error){toast('Não foi possível sair: '+(error.message||'erro de autenticação'),'error');}
   });
-  $('btn-sync-push')?.addEventListener('click',pushCloud);
-  $('btn-sync-pull')?.addEventListener('click',pullCloud);
+  $('btn-sync-push')?.addEventListener('click',()=>void pushCloud());
+  $('btn-sync-pull')?.addEventListener('click',()=>void pullCloud());
+  const reconnect=()=>{if(!authUser)return;if(!autoBlocked)retryAt=0;scheduleAutoSync({check:true});};
+  window.addEventListener('online',reconnect);window.addEventListener('offline',()=>{clearAutoTimer();updateSyncLabel();});
+  document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')reconnect();});
   $('btn-import')?.addEventListener('click',()=>{if(authUser&&!syncBusy)$('import-file')?.click();});
   for(const button of document.querySelectorAll('[data-import]'))button.addEventListener('click',()=>{if(authUser&&!syncBusy)$('import-file')?.click();});
   $('import-file')?.addEventListener('change',async event=>{const file=event.target.files?.[0];event.target.value='';await handleImport(file);});
@@ -1219,7 +1326,7 @@ async function init(){
   for(const id of ['btn-cancel-book','btn-close-dialog'])$(id)?.addEventListener('click',()=>closeEditor());
   $('book-dialog')?.addEventListener('cancel',event=>{event.preventDefault();closeEditor();});
   try{
-    const {initializeCloud}=await import('./cloud.js');cloud=await initializeCloud();
+    const {initializeCloud}=await import('./cloud.js?v=0.6.3');cloud=await initializeCloud();
     if(!cloud||cloud.available===false)throw new Error('O Firebase ainda não está configurado para este aplicativo.');
     cloud.onAuthChanged((user,error,{checking=false}={})=>{
       void activateAccount(user);
