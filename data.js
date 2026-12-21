@@ -221,7 +221,7 @@ export function getConfirmedCover(book, meta = {}) {
   if (!['foto do exemplar','foto frontal original','edicao exata confirmada','recriacao aprovada'].includes(state)) return '';
   if (String(m.frontPhotoRef) === '900' && !m.coverData) return '';
   const data = str(m.coverData || (m.frontPhotoRef !== null && m.frontPhotoRef !== undefined && has(meta.photos, String(m.frontPhotoRef)) ? meta.photos[String(m.frontPhotoRef)] : ''));
-  return /^(?:data:image\/(?:png|jpe?g|webp|gif);base64,|blob:)/i.test(data) ? data : '';
+  return /^(?:data:image\/(?:png|jpe?g|webp|gif|avif);base64,|blob:)/i.test(data) ? data : '';
 }
 
 export function filterBooks(books, filters = {}) {
@@ -510,12 +510,12 @@ const CSV_COLUMNS = [
   ['Grupo',getBookGroup],['Coleção',b=>b.work.collection],['Universo/saga',b=>b.work.universe],['Volume',b=>b.work.volume],['Sinopse',b=>b.work.synopsis],
   ['Altura (cm)',b=>b.edition.dimensions.heightCm],['Largura (cm)',b=>b.edition.dimensions.widthCm],['Espessura (cm)',b=>b.edition.dimensions.thicknessCm],['Encadernação',b=>b.edition.binding],
   ['Conservação',b=>b.ownership.condition],['Posse',b=>b.ownership.status],['Destinatário do empréstimo',b=>b.ownership.loan.borrower],['Data do empréstimo',b=>b.ownership.loan.loanDate],['Data prevista de devolução',b=>b.ownership.loan.dueDate],['Notas do empréstimo',b=>b.ownership.loan.notes],
-  ['Situação da edição',b=>b.workflow.editionStatus],['Aprovação',getBookApproval],['Campos pendentes',b=>b.workflow.missingFields],['Observações',b=>b.workflow.notes],
+  ['Situação da edição',b=>b.workflow.editionStatus],['Aprovação',getBookApproval],['Pesquisa',b=>b.workflow.researchStatus],['Homologação de capa',b=>b.workflow.coverApproval],['Conferência física',b=>b.ownership.inventoryStatus],['Grupo de possíveis duplicidades',b=>b.ownership.duplicateGroup],['Conciliação',b=>b.ownership.duplicateStatus],['Evidência de inventário',b=>b.ownership.inventoryEvidence],['Papel na coleção',b=>b.work.collectionRole],['Última devolução',b=>b.ownership.loan.returnedDate],['Campos pendentes',b=>b.workflow.missingFields],['Observações',b=>b.workflow.notes],
   ['ISBN candidato (não homologado)',b=>b.candidate.isbn],['Editora candidata',b=>b.candidate.publisher],['Ano candidato',b=>b.candidate.year],['Páginas candidatas',b=>b.candidate.pages],
   ['Capa origem',b=>b.media.coverType],['Capa situação',getBookCoverStatus],['Capa aprovação',b=>b.media.coverReview],['Fonte da capa',b=>b.media.coverSource],['Foto frontal ID',b=>b.media.frontPhotoRef],['Foto contracapa ID',b=>b.media.backPhotoRef],['Foto lombada ID',b=>b.media.spinePhotoRef],['Fotos de referência IDs',b=>b.media.photoRefs],['Arquivos de origem',b=>b.media.sourceFiles],
   ['Imagem candidata (não homologada)',b=>b.media.candidateImage],['Página da imagem candidata',b=>b.media.candidatePage],['Fontes de conferência',b=>b.provenance.sources],
   ['Fonte principal histórica',b=>b.fonte_para_conferencia],['Outra fonte histórica',b=>b.outra_fonte],['ISBN anotado originalmente',b=>b.isbn_anotado_original],['ISBN indicado inválido',b=>b.isbn_invalido],['ISBN validado por dígito',b=>b.edition.isbnValid],['Localizado em pesquisa anterior',b=>b.numero_localizado_na_pesquisa],
-  ['Proveniência por campo (JSON)',b=>JSON.stringify(b.provenance.fields)],['Dados candidatos adicionais (JSON)',b=>JSON.stringify(b.candidate)],['Campos editados localmente',b=>b.workflow.userEdits],['Dados originais (JSON)',b=>JSON.stringify(b.raw)],
+  ['Proveniência por campo (JSON)',b=>JSON.stringify(b.provenance.fields)],['Dados candidatos adicionais (JSON)',b=>JSON.stringify(b.candidate)],['Divergências conferidas (JSON)',b=>JSON.stringify(b.workflow.resolvedConflictKeys||[])],['Campos editados localmente',b=>b.workflow.userEdits],['Dados originais (JSON)',b=>JSON.stringify(b.raw)],
 ];
 export function exportCSV(books) {
   const lines = [CSV_COLUMNS.map(col=>csvValue(col[0])).join(';')];

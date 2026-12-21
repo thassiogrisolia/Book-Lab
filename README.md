@@ -92,6 +92,14 @@ Para separar também o armazenamento de outros Labs no navegador, prefira uma or
 dedicada (por exemplo, domínio exclusivo do Book Lab) em vez de sites de múltiplos
 projetos que compartilham o mesmo domínio.
 
+## Auditoria funcional v0.4
+
+- Filas de revisão para pesquisa, campos, aprovação, capa, divergências, localização, conferência física e possíveis duplicidades. Nenhuma ficha é homologada automaticamente.
+- Dados candidatos podem preencher somente campos editáveis após conferência explícita; divergências podem ser marcadas como conferidas sem apagar as fontes.
+- Fotografias originais podem ser vinculadas explicitamente como frente; novas imagens carregadas voltam à curadoria pendente. A homologação da capa é separada da aprovação bibliográfica.
+- Filtros de universo, tema, edição e fila de revisão; ordenação por localização e posição; coleções e volumes registrados; devolução de empréstimo e exportação dos campos de inventário.
+- Testes sintéticos reproduzíveis (Node 22+): `node --test tests/regressions.test.mjs`. Não há dados reais nessas fixtures; os testes não acessam Firebase. O teste do codec exige Web Crypto. A validação em navegador real ainda é necessária.
+
 ## Validação e publicação
 
 Testes locais de codec/concorrência podem ser executados com Node moderno no
