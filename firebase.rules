@@ -18,6 +18,7 @@ service cloud.firestore {
     }
     function isOwner(uid) {
       return isGoogleOwner(uid) &&
+        exists(/databases/$(database)/documents/booklabAuthorizedUsers/$(uid)) &&
         get(/databases/$(database)/documents/booklabAuthorizedUsers/$(uid)).data.active == true;
     }
     function manifestPath(uid) {
