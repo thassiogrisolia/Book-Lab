@@ -148,3 +148,9 @@ nunca publicar o JSON/CSV privado, HTML com fotos ou chaves administrativas.
 - Após salvar uma ficha, selecionar e salvar capa, importar ou alterar a lixeira, a alteração local persistida entra na fila de envio automático. Ao receber um manifesto remoto mais recente, clientes sem alterações locais recebem o catálogo verificado automaticamente.
 - A fila aguarda operações e a ficha aberta; offline conserva os dados locais, retenta com intervalo crescente quando conectado, e pausa diante de limites ou erros permanentes. A revisão esperada continua obrigatória; divergência preserva as duas versões. Os botões de envio/restauração manuais continuam disponíveis.
 - Nenhuma regra do Firebase precisa mudar. Como o modelo vigente mantém snapshots completos e históricos imutáveis, a sincronização agrupa alterações e limita frequência; monitore a cota Firestore. O navegador precisa permanecer aberto e conectado, e a suspensão de aplicativos móveis pode adiar a operação.
+
+
+## v0.6.4 — privacidade da pesquisa e melhora do enquadramento
+
+- Campos de pesquisa de capas são controles auxiliares, não credenciais. Desabilita preenchimento de senha, ignora e-mails inclusive em OCR e protege termos enviados a provedores. A auditoria em cada abertura/restauração/importação remove apenas pesquisas auxiliares contaminadas, sem alterar títulos, autores ou capas confirmadas.
+- Detecta também margens cinzas com sombras, fundos de miniaturas e ligeiras assimetrias. Se a fonte bloquear acesso aos pixels, uma capa digital quase quadrada pode receber enquadramento estimado de livro em retrato, preservando a fonte. A escolha **Imagem original** desativa esse ajuste por exemplar. Dimensões conhecidas de exemplares quadrados são respeitadas.
