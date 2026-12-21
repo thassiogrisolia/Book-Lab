@@ -10,7 +10,8 @@ const at=(obj,path)=>path.split('.').reduce((v,k)=>v?.[k],obj);
 const put=(obj,path,value)=>{const [root,field]=path.split('.');obj[root]={...obj[root],[field]:value};};
 const canon=v=>/^[0-9Xx\s.-]+$/.test(str(v))&&normalizeISBN(v).valid?normalizeISBN(v).isbn13:'';
 const authorsKey=v=>key(v).split(' ').filter(Boolean).sort().join(' ');
-const sameTitle=(a,b)=>{const x=key(a),y=key(b);return !!x&&!!y&&(x===y||Math.min(x.length,y.length)>=12&&(x.startsWith(y+' ')||y.startsWith(x+' ')));};
+const titleKey=v=>key(str(v).replace(/&/g,' e '));
+const sameTitle=(a,b)=>{const x=titleKey(a),y=titleKey(b);return !!x&&!!y&&(x===y||Math.min(x.length,y.length)>=12&&(x.startsWith(y+' ')||y.startsWith(x+' ')));};
 const uniq=a=>[...new Set(a.filter(Boolean))];
 const year=v=>/^(?:1[0-9]{3}|20[0-9]{2})$/.test(str(v))?str(v):'';
 const splitSubjects=v=>str(v).split(/(?:^|\s+)\d+\.\s*|[;\n]+/).map(str).filter(x=>!blank(x));
@@ -43,7 +44,7 @@ export function candidateMatches(row,books){
     if(existing&&existing!==row.id)continue;
     if(!exactISBN&&!titleMatch)continue;
     if(isbnConflict){candidates.push({id:b.id,book:b,score:0,safe:false,blocked:true,reason:'ISBN de edição diferente — não mesclar'});continue;}
-    const safe=exactISBN&&titleMatch&&authorMatch;
+    const safe=exactISBN&&authorMatch&&(titleMatch||titleKey(row.title).length>=8&&titleKey(w.title).length>=8&&titleKey(row.title).slice(0,-1)===titleKey(w.title).slice(0,-1));
     candidates.push({id:b.id,book:b,score:exactISBN?5+(titleMatch?2:0)+(authorMatch?1:0):2+(authorMatch?1:0),safe,reason:exactISBN?(safe?'ISBN, título e autoria coincidem':'ISBN coincide; confira título/autoria'):(authorMatch?'Título e autoria; edição a conferir':'Título semelhante; edição a conferir')});
   }
   return candidates.sort((a,b)=>b.score-a.score||String(a.id).localeCompare(String(b.id)));
@@ -54,7 +55,8 @@ export function reconcilePlan(rows,books){
   for(const p of plans)for(const c of p.candidates.filter(c=>c.safe))counts.set(c.id,(counts.get(c.id)||0)+1);
   for(const p of plans){
     const valid=p.candidates.filter(c=>!c.blocked);
-    if(valid.length===1&&valid[0].safe&&counts.get(valid[0].id)===1)p.selected=valid[0].id;
+    const safe=valid.filter(c=>c.safe);
+    if(safe.length===1&&counts.get(safe[0].id)===1)p.selected=safe[0].id;
   }
   return plans;
 }
