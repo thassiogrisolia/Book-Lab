@@ -126,3 +126,11 @@ nunca publicar o JSON/CSV privado, HTML com fotos ou chaves administrativas.
 - A escolha automática exige ISBN compatível e evidência independente ou comparação visual local forte, com conferência de título, volume, editora, idioma, ano e disponibilidade da imagem. Divergências e artes ambíguas ficam como opções. Sem foto frontal utilizável ou ISBN físico, pode não ser possível identificar a edição exata pelo título; selecione a opção correta apenas quando necessário. Restrições CORS podem impedir a comparação visual; não há proxy ou upload externo de fotos.
 - O botão **Buscar capas automaticamente** realiza pesquisa por lotes e complemento individual; pode demorar vários minutos. O progresso distingue capas localizadas, alternativas e ausência de resultados. Pausar conserva o trabalho local, e uma nova execução prioriza fichas ainda não consultadas. A versão ignora os marcadores incompletos de busca da v0.5; não remova o acervo nem reimporte arquivos. Envie à nuvem após a pesquisa.
 - Referências públicas: [Open Library Books API](https://openlibrary.org/dev/docs/api/books), [Open Library Search](https://openlibrary.org/dev/docs/api/search), [Google Books Volumes](https://developers.google.com/books/docs/v1/reference/volumes/list), [Google Books Dynamic Links](https://developers.google.com/books/docs/dynamic-links), [BrasilAPI](https://brasilapi.com.br/docs#tag/ISBN), [Tesseract.js](https://github.com/naptha/tesseract.js). Os resultados e o reconhecimento dependem da conectividade, das cotas públicas e da qualidade da foto; nenhuma precisão universal é presumida.
+
+
+## v0.6.1 — correção do salvamento da ficha
+
+- A validação da ficha verifica somente campos persistidos; consultas e URLs auxiliares não bloqueiam o salvamento.
+- Medidas decimais têm precisão livre e erros de validação aparecem junto aos controles da ficha.
+- Erros de gravação mantêm o rascunho aberto, restauram o catálogo em memória e permitem nova tentativa.
+- A edição continua local até o comando **Enviar à nuvem**.
