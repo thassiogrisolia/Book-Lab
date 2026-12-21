@@ -5,14 +5,17 @@ const text = x => x == null ? '' : String(x).trim();
 const norm = x => text(x).normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim();
 const array = x => Array.isArray(x)?x:x==null||x===''?[]:[x];
 const unique = a => [...new Set(a.filter(Boolean))];
-const canonicalISBN = x => normalizeISBN(x).valid ? normalizeISBN(x).isbn13 : '';
+export function containsEmail(value){return /[^\s@]+(?:@|%40)[^\s@.]+(?:\.[^\s@.]+)+/i.test(text(value));}
+export const bibliographicText=value=>containsEmail(value)?'':text(value);
+const safeKeyPart=value=>containsEmail(value)?'':value;
+const canonicalISBN = x => !containsEmail(x)&&normalizeISBN(x).valid ? normalizeISBN(x).isbn13 : '';
 export const COVER_ENGINE=2;
 export const recognizedISBN=canonicalISBN;
 export function coverURL(value) {
   try {const u=new URL(text(value));if(u.protocol!=='https:'||u.username||u.password||u.port||!u.hostname.includes('.')||/^(?:\d+\.|localhost\b|127\.|169\.254\.|10\.|192\.168\.|172\.(?:1[6-9]|2\d|3[01])\.|\[)/i.test(u.hostname)||/\.(?:local|internal|lan)$/i.test(u.hostname))return '';return u.href;}catch{return '';}
 }
-function titleOf(b){return text(b?.work?.title||b?.titulo);}
-function authorsOf(b){return array(b?.work?.authors||b?.autor_ou_credito).map(text).filter(Boolean);}
+function titleOf(b){return bibliographicText(b?.work?.title||b?.titulo);}
+function authorsOf(b){return array(b?.work?.authors||b?.autor_ou_credito).map(bibliographicText).filter(Boolean);}
 export function knownISBN(book) {
   const all=unique([book?.edition?.isbn13,book?.edition?.isbn10,book?.edition?.isbnReference,book?.isbn_referencia].map(canonicalISBN));
   return all.length===1?all[0]:'';
@@ -82,7 +85,17 @@ export function priorCover(book) {
   return {url,source:'Pesquisa anterior',page:coverURL(media.candidatePage||book?.candidate?.page||book?.pagina_imagem_candidata),title:text(book?.candidate?.title)||titleOf(book),authors:array(book?.candidate?.authors).length?array(book.candidate.authors):authorsOf(book),isbns:isbn?[isbn]:[],publishers:[],years:[],languages:[],editionSpecific:!!isbn&&(norm(v.urlValidation)==='imagem visualizada'||(urlISBN.length===1&&urlISBN[0]===isbn&&isbn===knownISBN(book)&&!!coverURL(media.candidatePage||book?.candidate?.page))),rejected};
 }
 const quote=x=>'"'+text(x).replace(/[\\"]/g,' ').slice(0,180)+'"';
-export function lookupKey(book){return JSON.stringify([knownISBN(book),titleOf(book),authorsOf(book),book?.edition?.publisher,book?.edition?.year,book?.work?.language,book?.work?.volume]);}
+/** Clean only transient cover-research fields; never change confirmed covers or book metadata. */
+export function auditCoverSearch(book){
+  const old=book?.media?.coverSearch;if(!old||typeof old!=='object')return book;
+  if(containsEmail(old.key)){const media={...book.media};delete media.coverSearch;return {...book,media};}
+  let changed=false;const next={...old};
+  for(const key of ['query','term','searchTerm','input','queryText','searchQuery'])if(containsEmail(next[key])){delete next[key];changed=true;}
+  if(Array.isArray(next.candidates)){const safe=next.candidates.filter(row=>!containsEmail(row?.title)&&!array(row?.authors).some(containsEmail)&&!containsEmail(row?.url));if(safe.length!==next.candidates.length){next.candidates=safe;changed=true;}}
+  if(Array.isArray(next.sourceErrors)){const safe=next.sourceErrors.filter(value=>!containsEmail(value));if(safe.length!==next.sourceErrors.length){next.sourceErrors=safe;changed=true;}}
+  return changed?{...book,media:{...book.media,coverSearch:next}}:book;
+}
+export function lookupKey(book){return JSON.stringify([knownISBN(book),titleOf(book),authorsOf(book),safeKeyPart(book?.edition?.publisher),safeKeyPart(book?.edition?.year),safeKeyPart(book?.work?.language),safeKeyPart(book?.work?.volume)]);}
 function query(book,alsoTitle=false) {
   const isbn=knownISBN(book),candidate=canonicalISBN(book?.provenance?.visual?.candidateImageISBN||book?.candidate?.isbn);
   const title=titleOf(book),author=authorsOf(book)[0];
@@ -186,7 +199,7 @@ async function googleIsbnLookup(isbns,{signal}={}){
 }
 const isbnSet=books=>unique(books.flatMap(b=>[knownISBN(b),candidateISBNFor(b)]));
 async function collect(fn,rows,errors,signal){if(signal?.aborted)return;try{const value=await fn();if(value)rows.push(...array(value));}catch(e){if(!signal?.aborted)errors.push(e.message||'Fonte indisponível');}}
-export async function batchLookup(books,options={}) {return openLibraryRows(await jsonLookup(batchURL(books),options));}
+export async function batchLookup(books,options={}) {const url=batchURL(books);return url?openLibraryRows(await jsonLookup(url,options)):[];}
 export async function exactBatchLookup(books,options={}){
   const rows=[],errors=[],ids=isbnSet(books);if(!ids.length)return {rows,errors};
   for(let i=0;i<ids.length;i+=20){
@@ -220,7 +233,7 @@ export async function singleLookup(book,options={}) {
   if(/^978(?:85|65)/.test(isbn||candidateISBNFor(book)))await collect(()=>brazilLookup(book,options),rows,errors,options.signal);
   // Independent catalogues are allowed to fail independently.
   await Promise.all([
-    collect(async()=>openLibraryRows(await jsonLookup(batchURL([book],{alsoTitle:true}),options)),rows,errors,options.signal),
+    collect(async()=>{const url=batchURL([book],{alsoTitle:true});return url?openLibraryRows(await jsonLookup(url,options)):[];},rows,errors,options.signal),
     collect(()=>googleLookup(book,options,!!(isbn||canonicalISBN(book?.candidate?.isbn))),rows,errors,options.signal)
   ]);
   if(isbn&&!rows.some(r=>array(r.isbns).map(canonicalISBN).includes(isbn))&&!options.signal?.aborted)await collect(()=>googleLookup(book,options,false),rows,errors,options.signal);
@@ -296,7 +309,7 @@ export function isbnFromOCR(raw){
   return '';
 }
 export function titleFromOCR(raw){
-  const lines=text(raw).split(/\r?\n/).map(x=>x.replace(/[|_]+/g,' ').trim()).filter(x=>x.length>=3&&x.length<=90&&/[a-zÀ-ÿ]{3}/i.test(x)&&!/(?:ISBN|www\.|https?:|copyright|editora |edição |best.?seller|todos os direitos|^\d)/i.test(x));
+  const lines=text(raw).split(/\r?\n/).map(x=>x.replace(/[|_]+/g,' ').trim()).filter(x=>x.length>=3&&x.length<=90&&!containsEmail(x)&&/[a-zÀ-ÿ]{3}/i.test(x)&&!/(?:ISBN|www\.|https?:|copyright|editora |edição |best.?seller|todos os direitos|^\d)/i.test(x));
   if(!lines.length)return '';
   const main=lines[0],second=lines[1];return main.length<6&&second?main+' '+second:main;
 }
