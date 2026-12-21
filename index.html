@@ -1,0 +1,175 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#1b201b">
+  <meta name="color-scheme" content="dark">
+  <meta name="description" content="Book Lab — catálogo privado da sua biblioteca pessoal.">
+  <title>Book Lab</title>
+  <link rel="icon" type="image/svg+xml" href="favicon.svg">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <a class="skip-link" href="#main-content" hidden>Pular para o catálogo</a>
+  <section id="auth-gate" class="auth-gate" aria-labelledby="auth-heading" aria-live="polite">
+    <a class="auth-return" href="https://thassiogrisolia.github.io/AEON-Lab/">← ÆON LAB</a>
+    <div class="auth-card">
+      <div class="auth-architecture" aria-hidden="true"><i></i><i></i><i></i></div>
+      <img src="favicon.svg" width="66" height="66" alt="" class="auth-logo">
+      <h1 id="auth-heading">Book <em>Lab</em></h1>
+      <p class="auth-intro">Sua biblioteca, em um espaço privado.</p>
+      <button id="btn-login" class="button auth-login" type="button" disabled><span class="google-mark" aria-hidden="true">G</span> Entrar com Google</button>
+      <p id="auth-status" class="auth-status">Verificando autenticação Google.</p>
+      <p id="auth-error" class="auth-error" role="alert" hidden></p>
+    </div>
+    <p class="auth-footer">Desenvolvido por thassio grisólia</p>
+  </section>
+  <div id="app" class="app-shell" hidden>
+    <header class="masthead">
+      <div class="masthead-inner">
+        <div class="brand-area">
+          <a class="back-link" href="https://thassiogrisolia.github.io/AEON-Lab/" aria-label="Retornar ao ÆON Lab"><span aria-hidden="true">←</span><span>ÆON LAB</span></a>
+          <div class="brand-separator" aria-hidden="true"></div>
+          <a class="brand" href="./" aria-label="Book Lab, início">
+            <img src="favicon.svg" alt="" width="46" height="46">
+            <span class="brand-wordmark">Book <strong>Lab</strong></span>
+          </a>
+        </div>
+        <div class="header-actions" aria-label="Ferramentas do acervo">
+          <input id="import-file" type="file" accept=".json,.html,.htm,application/json,text/html" hidden>
+          <button id="btn-add-book" type="button" class="button button-quiet"><span aria-hidden="true">＋</span> Novo livro</button>
+          <button id="btn-import" type="button" class="button button-primary"><span aria-hidden="true">↑</span> Importar acervo</button>
+          <details class="export-menu">
+            <summary class="button button-outline" aria-label="Opções de exportação">Exportar <span aria-hidden="true">⌄</span></summary>
+            <div class="export-options">
+              <button id="btn-export-json" type="button">Exportar JSON</button>
+              <button id="btn-export-csv" type="button">Exportar CSV</button>
+            </div>
+          </details>
+        </div>
+      </div>
+      <div class="account-bar">
+        <div class="account-identity"><span class="account-dot" aria-hidden="true"></span><span id="account-name"></span></div>
+        <div class="account-actions" aria-label="Sincronização e sessão">
+          <button id="btn-sync-pull" class="button button-quiet" type="button" hidden>Restaurar da nuvem</button>
+          <button id="btn-sync-push" class="button button-outline" type="button" hidden>Enviar à nuvem</button>
+          <button id="btn-logout" class="button button-quiet logout-button" type="button" hidden>Sair</button>
+        </div>
+      </div>
+    </header>
+
+    <main class="main-content" id="main-content">
+      <section class="collection-header" aria-labelledby="collection-title">
+        <div class="collection-title">
+          <h1 id="collection-title">Minha biblioteca</h1>
+          <div class="connection-status" aria-label="Estado do armazenamento">
+            <span id="storage-status" class="storage-state">Armazenamento local</span>
+            <span id="sync-status">Nuvem não configurada</span>
+          </div>
+        </div>
+        <div class="stats-grid" aria-label="Resumo do acervo">
+          <div class="stat"><span class="stat-label">Fichas do acervo</span><strong id="stats-total">0</strong></div>
+          <div class="stat"><span class="stat-label">Edições confirmadas</span><strong id="stats-confirmed">0</strong></div>
+          <div class="stat"><span class="stat-label">Capas registradas</span><strong id="stats-covers">0</strong></div>
+          <div class="stat stat-attention"><span class="stat-label">Pendências</span><strong id="stats-pending">0</strong></div>
+        </div>
+      </section>
+
+      <section class="workspace" aria-label="Catálogo de livros">
+        <div class="workspace-head">
+          <nav class="view-nav" role="tablist" aria-label="Visualização do acervo">
+            <button id="tab-catalog" data-view="catalog" role="tab" aria-selected="true" aria-controls="view-catalog" type="button" class="active"><span class="nav-icon grid-icon" aria-hidden="true"></span> Catálogo</button>
+            <button id="tab-shelves" data-view="shelves" role="tab" aria-selected="false" aria-controls="view-shelves" type="button"><span class="nav-icon shelf-icon" aria-hidden="true"></span> Prateleiras</button>
+            <button id="tab-pending" data-view="pending" role="tab" aria-selected="false" aria-controls="view-pending" type="button"><span class="nav-icon dot-icon" aria-hidden="true"></span> Revisão</button>
+            <button id="tab-room" data-view="room" role="tab" aria-selected="false" aria-controls="view-room" type="button"><span class="nav-icon room-icon" aria-hidden="true"></span> Biblioteca 3D</button>
+          </nav>
+          <div class="results-counter"><span id="visible-count" aria-live="polite">0</span><span> fichas exibidas</span></div>
+        </div>
+
+        <div class="toolbar" aria-label="Pesquisa e filtros">
+          <div class="search-field">
+            <label class="sr-only" for="search-input">Buscar no catálogo</label>
+            <span class="search-icon" aria-hidden="true"></span>
+            <input id="search-input" type="search" autocomplete="off" placeholder="Pesquisar título, autor, ISBN…">
+          </div>
+          <label class="compact-control" for="filter-location"><span>Local</span><select id="filter-location"><option value="">Todos</option></select></label>
+          <label class="compact-control" for="filter-group"><span>Grupo</span><select id="filter-group"><option value="">Todos</option></select></label>
+          <label class="compact-control" for="filter-status"><span>Revisão</span><select id="filter-status"><option value="">Todos</option></select></label>
+          <label class="compact-control sort-control" for="sort-select"><span>Ordenar</span><select id="sort-select"><option value="id-asc">Localização</option><option value="title-asc">Título A–Z</option><option value="title-desc">Título Z–A</option><option value="author-asc">Autor A–Z</option><option value="updated-desc">Mais recentes</option></select></label>
+          <details class="more-filters">
+            <summary class="button button-quiet">Mais filtros <span aria-hidden="true">⌄</span></summary>
+            <div class="filter-popover">
+              <label for="filter-author">Autor<select id="filter-author"><option value="">Todos</option></select></label>
+              <label for="filter-collection">Coleção<select id="filter-collection"><option value="">Todas</option></select></label>
+              <label for="filter-cover">Capa<select id="filter-cover"><option value="">Todas</option></select></label>
+              <label for="filter-loan">Empréstimo<select id="filter-loan"><option value="">Todos</option></select></label>
+              <button id="btn-clear-filters" class="button button-outline" type="button">Limpar filtros</button>
+            </div>
+          </details>
+        </div>
+
+        <section id="view-catalog" class="view-panel" role="tabpanel" aria-labelledby="tab-catalog">
+          <div id="empty-state" class="empty-state">
+            <div class="empty-illustration" aria-hidden="true"><span></span><span></span><span></span><span></span><i></i></div>
+            <h2>Seu acervo começa aqui</h2>
+            <p>Importe o arquivo JSON ou HTML do Book Lab. Seus registros permanecem no navegador.</p>
+            <button id="empty-state-action" data-import type="button" class="button button-primary"><span aria-hidden="true">↑</span> Importar arquivo</button>
+          </div>
+          <div id="books-grid" class="book-grid" aria-label="Livros"></div>
+        </section>
+        <section id="view-shelves" class="view-panel" role="tabpanel" aria-labelledby="tab-shelves" hidden>
+          <div id="shelves-grid" class="shelves-grid"></div>
+        </section>
+        <section id="view-room" class="view-panel room-panel" role="tabpanel" aria-labelledby="tab-room" hidden>
+          <div class="room-controls">
+            <label for="room-grouping">Agrupar por<select id="room-grouping"><option value="collection">Coleção / série</option><option value="universe">Universo</option><option value="author">Autor</option><option value="location">Localização física</option></select></label>
+            <label class="room-choice" for="room-collection">Estante<select id="room-collection" aria-describedby="room-summary"></select></label>
+            <div class="room-display-actions">
+              <label class="room-toggle"><input id="room-gaps" type="checkbox" checked> Mostrar lacunas</label>
+              <label class="room-toggle"><input id="room-optional" type="checkbox"> Expansões opcionais</label>
+              <button id="room-perspective" type="button" class="button button-outline" aria-pressed="true">Modo 3D</button>
+            </div>
+          </div>
+          <div class="room-navigation">
+            <button id="room-prev" type="button" class="button button-quiet" aria-label="Estante anterior">← Anterior</button>
+            <p id="room-summary" aria-live="polite"></p>
+            <button id="room-next" type="button" class="button button-quiet" aria-label="Próxima estante">Próxima →</button>
+          </div>
+          <div id="room-scene" class="room-scene" data-perspective="true" aria-label="Estante virtual"></div>
+          <div id="room-pagination" class="room-navigation room-pagination" hidden>
+            <button id="room-page-prev" type="button" class="button button-quiet">← Página anterior</button>
+            <p id="room-page-status" aria-live="polite"></p>
+            <button id="room-page-next" type="button" class="button button-quiet">Próxima página →</button>
+          </div>
+          <p id="room-note" class="room-note">Capas frontais disponíveis; dimensões visuais aproximadas. Espaços vazios indicam lacunas de catálogo, não ausência física confirmada.</p>
+        </section>
+        <section id="view-pending" class="view-panel" role="tabpanel" aria-labelledby="tab-pending" hidden>
+          <div id="pending-grid" class="pending-grid book-grid"></div>
+        </section>
+      </section>
+    </main>
+
+    <footer class="site-footer">
+      <span>Book Lab</span>
+      <span>Desenvolvido por thassio grisólia</span>
+    </footer>
+  </div>
+
+  <dialog id="book-dialog" aria-labelledby="dialog-title" class="book-dialog">
+    <form id="book-form" class="detail-form">
+      <header class="dialog-header">
+        <div><span class="dialog-eyebrow">Ficha do exemplar</span><h2 id="dialog-title">Livro</h2></div>
+        <button id="btn-close-dialog" type="button" class="icon-button" aria-label="Fechar ficha">×</button>
+      </header>
+      <div id="book-editor" class="book-editor"></div>
+      <footer class="dialog-footer">
+        <button id="btn-cancel-book" type="button" class="button button-quiet">Cancelar</button>
+        <button id="btn-save-book" type="submit" class="button button-primary">Salvar alterações</button>
+      </footer>
+    </form>
+  </dialog>
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+  <script type="module" src="app.js"></script>
+</body>
+</html>

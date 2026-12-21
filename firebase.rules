@@ -1,0 +1,160 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Book Lab, private single-account-per-library snapshot model.
+    // Admin-only /booklabAuthorizedUsers/{uid}: active (bool). No client writes.
+    // /users/{uid}/booklab/state: immutable snapshot metadata + revision + updatedAt.
+    // state/versions/{versionId}: identical metadata + state (staging/ready),
+    // createdAt (immutable timestamp) + writtenChunks (verified contiguous count);
+    // ready adds revision + completedAt.
+    // versions/{versionId}/chunks/{chunkId}: i (int), bytes (int), payload (bytes).
+    // No root user profiles or public documents; UID ownership lives in the path.
+
+    function isAuthenticated() { return request.auth != null; }
+    function isGoogleOwner(uid) {
+      return isAuthenticated() && request.auth.uid == uid &&
+        request.auth.token.firebase.sign_in_provider == 'google.com' &&
+        request.auth.token.email_verified == true;
+    }
+    function isOwner(uid) {
+      return isGoogleOwner(uid) &&
+        get(/databases/$(database)/documents/booklabAuthorizedUsers/$(uid)).data.active == true;
+    }
+    function manifestPath(uid) {
+      return /databases/$(database)/documents/users/$(uid)/booklab/state;
+    }
+    function versionPath(uid, versionId) {
+      return /databases/$(database)/documents/users/$(uid)/booklab/state/versions/$(versionId);
+    }
+    function chunkName(i) { return string(1000000 + i)[1:7]; }
+    function chunkPath(uid, versionId, i) {
+      let id = chunkName(i);
+      return /databases/$(database)/documents/users/$(uid)/booklab/state/versions/$(versionId)/chunks/$(id);
+    }
+    function metadataFields() {
+      return ['formatVersion','schemaVersion','encoding','byteLength','packedLength',
+        'chunkCount','hash','bookCount','photoCount','versionId'];
+    }
+    function validInt(value, lower, upper) {
+      return value is int && value >= lower && value <= upper;
+    }
+    function validVersionId(id) {
+      return id is string && id.matches('^v[a-zA-Z0-9_-]{16,80}$');
+    }
+    function isValidMetadata(d) {
+      return d.keys().hasAll(metadataFields()) &&
+        d.formatVersion is int && d.formatVersion == 1 &&
+        d.schemaVersion is int && d.schemaVersion == 1 &&
+        d.encoding is string && d.encoding in ['gzip','identity'] &&
+        validInt(d.byteLength,1,100663296) && validInt(d.packedLength,1,100663296) &&
+        validInt(d.chunkCount,1,192) &&
+        d.packedLength > (d.chunkCount - 1) * 524288 &&
+        d.packedLength <= d.chunkCount * 524288 &&
+        ((d.encoding == 'identity' && d.byteLength == d.packedLength) ||
+         (d.encoding == 'gzip' && d.packedLength < d.byteLength)) &&
+        d.hash is string && d.hash.matches('^[a-f0-9]{64}$') &&
+        validInt(d.bookCount,0,100000) && validInt(d.photoCount,0,100000) &&
+        validVersionId(d.versionId);
+    }
+    function sameMetadata(a,b) {
+      return a.formatVersion == b.formatVersion && a.schemaVersion == b.schemaVersion &&
+        a.encoding == b.encoding && a.byteLength == b.byteLength &&
+        a.packedLength == b.packedLength && a.chunkCount == b.chunkCount &&
+        a.hash == b.hash && a.bookCount == b.bookCount &&
+        a.photoCount == b.photoCount && a.versionId == b.versionId;
+    }
+    function isValidManifest(d) {
+      return d.keys().hasOnly(metadataFields().concat(['revision','updatedAt'])) &&
+        isValidMetadata(d) && validInt(d.revision,1,9007199254740991) &&
+        d.updatedAt is timestamp && d.updatedAt == request.time;
+    }
+    function matchesReadyVersion(uid,d) {
+      let ready = getAfter(versionPath(uid,d.versionId)).data;
+      return ready.state == 'ready' && ready.revision == d.revision &&
+        ready.completedAt == request.time && sameMetadata(ready,d);
+    }
+    function isValidStaging(d, versionId) {
+      return d.keys().hasOnly(metadataFields().concat(['state','createdAt','writtenChunks'])) &&
+        isValidMetadata(d) && d.versionId == versionId &&
+        d.state == 'staging' && d.createdAt is timestamp && d.createdAt <= request.time &&
+        validInt(d.writtenChunks,0,d.chunkCount);
+    }
+    function isValidReady(d, versionId) {
+      return d.keys().hasOnly(metadataFields().concat(['state','createdAt','writtenChunks','revision','completedAt'])) &&
+        isValidMetadata(d) && d.versionId == versionId &&
+        d.state == 'ready' && d.createdAt is timestamp &&
+        d.writtenChunks is int && d.writtenChunks == d.chunkCount &&
+        validInt(d.revision,1,9007199254740991) &&
+        d.completedAt is timestamp && d.completedAt == request.time &&
+        d.createdAt <= d.completedAt;
+    }
+    function matchesNewManifest(uid,d) {
+      let manifest = getAfter(manifestPath(uid)).data;
+      return manifest.revision == d.revision && manifest.updatedAt == request.time &&
+        sameMetadata(manifest,d);
+    }
+    function isValidProgress(uid, versionId, old, next) {
+      let startIndex = old.writtenChunks;
+      let count = next.writtenChunks - startIndex;
+      return isValidStaging(next,versionId) &&
+        next.diff(old).affectedKeys().hasOnly(['writtenChunks']) &&
+        validInt(count,1,4) &&
+        existsAfter(chunkPath(uid,versionId,startIndex)) &&
+        (count < 2 || existsAfter(chunkPath(uid,versionId,startIndex + 1))) &&
+        (count < 3 || existsAfter(chunkPath(uid,versionId,startIndex + 2))) &&
+        (count < 4 || existsAfter(chunkPath(uid,versionId,startIndex + 3)));
+    }
+    function isValidChunk(d, chunkId, parentVersion, nextVersion) {
+      return d.keys().hasOnly(['i','bytes','payload']) &&
+        d.keys().hasAll(['i','bytes','payload']) &&
+        parentVersion.state == 'staging' && nextVersion.state == 'staging' &&
+        validInt(d.i,0,parentVersion.chunkCount - 1) &&
+        d.i >= parentVersion.writtenChunks && d.i < nextVersion.writtenChunks &&
+        chunkId == chunkName(d.i) &&
+        validInt(d.bytes,1,524288) && d.payload is bytes &&
+        d.bytes == d.payload.size() &&
+        ((d.i < parentVersion.chunkCount - 1 && d.bytes == 524288) ||
+         (d.i == parentVersion.chunkCount - 1 &&
+          d.bytes == parentVersion.packedLength - d.i * 524288));
+    }
+
+    match /booklabAuthorizedUsers/{uid} {
+      // The client may check its own approval (even when it doesn't exist).
+      // Approval, suspension and deletion require a trusted administrator/console.
+      allow get: if isGoogleOwner(uid);
+      allow list, create, update, delete: if false;
+    }
+    match /users/{uid}/booklab/state {
+      allow get: if isOwner(uid);
+      allow create: if isOwner(uid) && isValidManifest(request.resource.data) &&
+        request.resource.data.revision == 1 && matchesReadyVersion(uid,request.resource.data);
+      allow update: if isOwner(uid) && isValidManifest(request.resource.data) &&
+        request.resource.data.revision == resource.data.revision + 1 &&
+        request.resource.data.versionId != resource.data.versionId &&
+        (resource.data.bookCount == 0 || request.resource.data.bookCount > 0) &&
+        matchesReadyVersion(uid,request.resource.data);
+      allow list, delete: if false;
+
+      match /versions/{versionId} {
+        allow get: if isOwner(uid);
+        allow create: if isOwner(uid) && isValidStaging(request.resource.data,versionId) &&
+          request.resource.data.createdAt == request.time && request.resource.data.writtenChunks == 0;
+        allow update: if isOwner(uid) && resource.data.state == 'staging' &&
+          (isValidProgress(uid,versionId,resource.data,request.resource.data) ||
+           (isValidReady(request.resource.data,versionId) &&
+            request.resource.data.diff(resource.data).affectedKeys().hasOnly(['state','revision','completedAt']) &&
+            matchesNewManifest(uid,request.resource.data)));
+        allow list, delete: if false;
+
+        match /chunks/{chunkId} {
+          allow get: if isOwner(uid);
+          allow create: if isOwner(uid) &&
+            isValidChunk(request.resource.data,chunkId,get(versionPath(uid,versionId)).data,
+              getAfter(versionPath(uid,versionId)).data);
+          allow update, delete, list: if false;
+        }
+      }
+    }
+    match /{document=**} { allow read, write: if false; }
+  }
+}

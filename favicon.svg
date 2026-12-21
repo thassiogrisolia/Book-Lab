@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Book Lab">
+  <rect x="3" y="3" width="58" height="58" rx="12" fill="#2b342a" stroke="#a58d56" stroke-width="1.5"/>
+  <path d="M12 17c9-2 15 0 20 5v26c-5-5-11-7-20-5V17Zm40 0c-9-2-15 0-20 5v26c5-5 11-7 20-5V17Z" fill="none" stroke="#d5b77d" stroke-width="2.1" stroke-linejoin="round"/>
+  <path d="M17 23c4-.2 7.2 1 11 3.7m-11 4.1c4-.2 7.2 1 11 3.7m19-11.5c-4-.2-7.2 1-11 3.7m11 4.1c-4-.2-7.2 1-11 3.7" fill="none" stroke="#d5b77d" stroke-width="1.2" stroke-linecap="round" opacity=".75"/>
+</svg>

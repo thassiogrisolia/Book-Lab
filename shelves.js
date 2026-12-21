@@ -1,0 +1,103 @@
+// The room is a presentation of the authenticated catalog, not a second inventory.
+// Gaps come exclusively from its explicit, preliminary collection-gap research.
+const text = x => x == null ? '' : String(x).trim();
+const norm = x => text(x).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+const cmp = (a,b) => text(a).localeCompare(text(b),'pt-BR',{numeric:true,sensitivity:'base'});
+const work = b => b.work || {};
+const collection = b => text(work(b).collection || b.colecao);
+const author = b => Array.isArray(work(b).authors) ? work(b).authors[0] || '' : text(work(b).authors || b.autor_ou_credito);
+const title = b => text(work(b).title || b.titulo);
+const group = b => text(work(b).group || b.grupo || 'Sem grupo');
+const volume = x => { const m=text(x).match(/^(?:vol(?:ume)?\.?\s*)?(\d+)(?:\s*(?:[-–—:]|$))/i); return m ? Number(m[1]) : null; };
+const recordVolume = b => volume(work(b).volume);
+const gapKey = x => norm(x).replace(/\s*[-–—]\s*/g,' — ');
+const aliases = new Map(Object.entries({
+  'wicca — fasciculos numerados':'wicca — eddie van feu',
+  'neon genesis evangelion (manga original)':'neon genesis evangelion (manga)',
+  'o senhor dos aneis (tres volumes separados)':'o senhor dos aneis',
+  'percy jackson e os olimpianos (ciclo original)':'percy jackson e os olimpianos',
+  'percy jackson e os olimpianos — continuacao do ciclo original':'percy jackson e os olimpianos',
+  'percy jackson — graphic novels do recorte confirmado':'percy jackson e os olimpianos (graphic novels)',
+  'percy jackson — graphic novels dos cinco romances originais':'percy jackson e os olimpianos (graphic novels)',
+  'cronicas saxonicas (fichas adicionais sem local)':'cronicas saxonicas',
+  'sakura card captors (serie original)':'sakura card captors',
+}));
+const groupName = (b,mode) => {
+  if (mode==='location') return text(b.ownership?.local || b.local || 'Sem localização');
+  if (mode==='author') return text(author(b)) || 'Autoria a conferir';
+  if (mode==='universe') return text(work(b).universe || collection(b) || group(b));
+  return collection(b) || text(work(b).universe) || `Obras avulsas · ${group(b)}`;
+};
+
+/**
+ * Collate only visible book records; never add placeholders from a filtered-out
+ * collection. When a record now occupies a researched gap, preserve ambiguity
+ * for uncertain edition/role, but don't show a second slot for a confirmed match.
+ */
+export function buildLibraryRoom(visibleBooks=[], allBooks=[], gapRows=[], mode='collection', showGaps=true, includeExpansions=false) {
+  const rooms = new Map();
+  const byCollection = new Map();
+  for (const b of allBooks) {
+    const c=collection(b);if(!c)continue;
+    const key=gapKey(c);if(!byCollection.has(key))byCollection.set(key,[]);
+    byCollection.get(key).push(b);
+  }
+  const visibleIds = new Set(visibleBooks.map(b=>text(b.id || b.codigo)));
+  for (const b of visibleBooks) {
+    const name=groupName(b,mode);if(!rooms.has(name))rooms.set(name,{name,items:[],books:0,gaps:0});
+    const r=rooms.get(name);r.items.push({type:'book',book:b,collection:collection(b),volume:recordVolume(b)});r.books++;
+  }
+  if(showGaps && mode!=='location') {
+    const seen = new Set();
+    for(const row of Array.isArray(gapRows)?gapRows:[]) {
+      if(!row || !Array.isArray(row.not_recorded_in_inventory) || !row.not_recorded_in_inventory.length)continue;
+      const name=text(row.collection), key=aliases.get(gapKey(name))||gapKey(name), candidates=byCollection.get(key)||[];
+      // Edition alternatives have incompatible numbering: no shelf slots until
+      // the edition is confirmed. Show these alternatives in the review panel.
+      if(row.scope==='editionPending')continue;
+      if(['universeExpansion','complementary'].includes(row.scope)) {
+        // An expansion is an optional new collection, never part of the count
+        // for existing books. Only show it in the explicit unfiltered mode.
+        if(!includeExpansions || visibleBooks.length!==allBooks.length)continue;
+        const roomName=`${row.scope==='complementary'?'Complemento opcional':'Expansão opcional'} · ${name}`;
+        const optional={name:roomName,items:[],books:0,gaps:0,optional:true};
+        for(const value of row.not_recorded_in_inventory){const label=text(value), n=volume(value);if(!label)continue;optional.items.push({type:'gap',collection:name,volume:n,label:n!==null&&label===String(n)?`Volume ${n}`:label,context:name,status:'Sugestão opcional',note:text(row.note),source:text(row.source),optional:true});optional.gaps++;}
+        if(optional.items.length)rooms.set(roomName,optional);
+        continue;
+      }
+      if(!candidates.length)continue;
+      // Author/universe group must unambiguously represent this collection.
+      const names=[...new Set(candidates.map(b=>groupName(b,mode)))];
+      if(names.length!==1 || !candidates.some(b=>visibleIds.has(text(b.id||b.codigo))))continue;
+      const room=rooms.get(names[0]);if(!room)continue;
+      for(const value of row.not_recorded_in_inventory) {
+        const label=text(value);if(!label)continue;
+        const n=volume(value), token=key+'|'+(n ?? norm(label));
+        if(seen.has(token))continue;
+        const hits=candidates.filter(b=>n!==null && recordVolume(b)===n || n===null&&norm(title(b))===norm(label));
+        const uncertain=hits.some(b=>/conferir|incert|candidat|conciliar/i.test(norm(work(b).collectionRole)));
+        if(hits.length && !uncertain)continue;
+        seen.add(token);room.items.push({type:'gap',collection:collection(candidates[0]),volume:n,label:n!==null&&label===String(n)?`Volume ${n}`:label,
+          context:name,status:row.status || 'Lacuna provável',note:text(row.note),source:text(row.source),uncertainMatch:uncertain});room.gaps++;
+      }
+    }
+  }
+  const result=[...rooms.values()].sort((a,b)=>cmp(a.name,b.name));
+  for(const room of result) room.items.sort((a,b)=>{
+    if(mode==='location')return cmp(a.book?.ownership?.position||a.book?.id,b.book?.ownership?.position||b.book?.id);
+    if(mode!=='collection') { const result=cmp(a.collection,b.collection);if(result)return result; }
+    const number=(a.volume ?? Number.MAX_SAFE_INTEGER)-(b.volume ?? Number.MAX_SAFE_INTEGER);
+    return number || cmp(a.type==='book'?title(a.book):a.label,b.type==='book'?title(b.book):b.label);
+  });
+  return result;
+}
+
+/** Approximate book shape only; the catalog itself remains unchanged. */
+export function bookShape(book) {
+  const dimensions=book?.edition?.dimensions||{};
+  const h=Number(dimensions.heightCm),w=Number(dimensions.widthCm);
+  const validHeight=Number.isFinite(h)&&h>=8&&h<=50;
+  const validWidth=Number.isFinite(w)&&w>=5&&w<=45;
+  return {ratio:validHeight&&validWidth?Math.max(.45,Math.min(1.3,w/h)):2/3,
+    scale:validHeight?Math.max(.66,Math.min(1,h/25)):.9,estimated:!validHeight||!validWidth};
+}

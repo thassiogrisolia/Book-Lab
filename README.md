@@ -1,2 +1,101 @@
-# Book-Lab
-- Book Lab — Biblioteca pessoal digital e gestão de acervo.
+# Book Lab
+
+Biblioteca pessoal: catálogo, prateleiras, revisão de exemplares e organização de coleções.
+
+## Candidato a release privada
+
+- Login Google obrigatório, inclusive para abrir o catálogo salvo no navegador.
+- Apenas UIDs Google verificados e autorizados por um administrador entram no aplicativo.
+- Importação de JSON ou HTML anteriormente exportado; preserve seus arquivos originais.
+- Catálogo e fotografias nunca estão incluídos nos arquivos públicos do aplicativo.
+- Cache de dispositivo isolado por conta; exportação de JSON/CSV para backup.
+- Sincronização expressa pelo usuário: enviar ou restaurar uma revisão da nuvem.
+
+**Não é uma publicação validada.** Ainda não há projeto Firebase/configuração real provisionados
+neste ambiente. Não use o processo de publicação antes de validar as etapas abaixo.
+
+## Configuração Firebase (uma vez)
+
+1. Escolher ou criar um projeto Firebase **dedicado** ao Book Lab e selecionar a edição
+   e a região de uma instância Cloud Firestore Native (database padrão). Confirmar que o
+   SDK Web e as Security Rules são suportados; não reutilizar banco de outro Lab.
+2. Em Authentication, habilitar o provedor Google e configurar o contato de suporte.
+   Em Settings > Authorized domains, adicionar o domínio real da página (e
+   `localhost` caso necessário para ensaios). Não adicionar protocolo, porta nem caminho.
+3. Em Project settings > Your apps, cadastrar o aplicativo Web e obter o objeto
+   `firebaseConfig`. Copiar `firebase-config.example.js` para `firebase-config.js` e
+   preencher os campos públicos do SDK. Nunca incluir tokens, senha, arquivo JSON de conta
+   de serviço ou chave privada.
+4. Revisar as regras em `firebase.rules` e os índices em `firestore.indexes.json`.
+   A configuração `firebase.json` aponta para esses arquivos. Ensaiar as regras com
+   o emulador antes de implantar exclusivamente no projeto Firebase confirmado:
+
+   ```powershell
+   clear
+   npx -y firebase-tools@latest firestore:databases:list --project PROJECT_ID
+   npx -y firebase-tools@latest deploy --only firestore:rules,firestore:indexes --project PROJECT_ID --dry-run
+   ```
+
+   O ensaio exige CLI autenticada, edição apropriada e projeto já existente.
+   Apenas após aprovação e sucesso do ensaio, implantar sem `--dry-run`.
+5. Realizar um primeiro login com o Google em ambiente de ensaio. O acesso ao acervo
+   ficará intencionalmente bloqueado se o UID ainda não foi aprovado. Em Firebase Console
+   > Authentication > Users, localizar o UID dessa conta (sem precisar compartilhar a
+   senha). Em Firestore Data, um administrador deve criar:
+
+   - Coleção: `booklabAuthorizedUsers`
+   - ID do documento: o UID exato da conta Google
+   - Campo `active`: booleano `true`
+
+   Não liberar outros UIDs. Recarregar a página e entrar novamente. A lista de
+   autorização nunca pode ser alterada pelo cliente: o administrador suspende o UID
+   alterando `active` para `false` ou removendo o documento.
+6. Importar a versão JSON do acervo e, quando disponíveis, as fotografias originais
+   via documento HTML exportado anteriormente. Conferir contagens e pendências no
+   sistema e realizar o primeiro envio explicitamente. Em um segundo navegador, entrar
+   com a mesma conta, restaurar a nuvem e conferir novamente as fichas/fotos. Testar com
+   outra conta não autorizada: o catálogo deve permanecer bloqueado.
+
+## Como funciona a sincronização
+
+- Não há envio automático que possa sobrescrever mudanças concorrentes.
+- Cada envio usa compressão gzip (quando disponível e menor), SHA-256 e partes de
+  até 512 KiB, até 96 MiB por catálogo não comprimido. Cada parte cabe no limite do
+  documento Firestore; campos de bytes ficam isentos de indexação.
+- Cada lote salva partes contíguas e incrementa atomicamente o contador da versão
+  preparada; as regras verificam a existência das partes de cada incremento. O
+  manifesto só muda em transação quando a revisão esperada ainda é a atual; conflito
+  entre dispositivos impede sobrescrita silenciosa. A restauração verifica manifesto,
+  contagem, partes, tamanho e hash antes de disponibilizar os dados ao aplicativo.
+- Ao detectar divergência, exporte um JSON de backup do acervo local, restaure a revisão
+  remota e revise a mesclagem. Nunca adote toda diferença automaticamente.
+- Versões anteriores são mantidas no banco; uma falha intermediária pode deixar uma
+  versão `staging` sem alterar o manifesto atual. Limpeza/recuperação dessas versões
+  exige procedimento administrativo seguro e ainda não foi automatizada. Firestore
+  cobra ou contabiliza armazenamento e operações: acompanhe o consumo e retenção.
+
+## Privacidade e limitações
+
+As regras são um **protótipo a validar** antes da publicação. Exigem autenticação Google
+verificada, UID aprovado e proprietário do caminho; negam listagem pública, negação de
+escrita na ACL pelo cliente e validam metadados/tamanhos nos creates e updates.
+O modelo valida a transição staging → ready em conjunto com a revisão do manifesto;
+as regras não percorrem todas as partes para recalcular SHA-256 (limites de acesso).
+O cliente valida isso no pull. Uma conta autorizada e comprometida ainda pode
+corromper seus próprios dados ou consumir sua cota. Faça backups externos.
+
+O cache local é protegido pelo fluxo do aplicativo, não criptografado no disco. Não
+use computador compartilhado sem proteção. Uma autorização revogada impede futuras
+leituras e escritas remotas; não apaga cópias já baixadas, backups ou capturas locais.
+Para separar também o armazenamento de outros Labs no navegador, prefira uma origem
+dedicada (por exemplo, domínio exclusivo do Book Lab) em vez de sites de múltiplos
+projetos que compartilham o mesmo domínio.
+
+## Validação e publicação
+
+Testes locais de codec/concorrência podem ser executados com Node moderno no
+workspace. Testes de regras exigem Firebase Emulator Suite, Java e dependências de
+teste do Firebase; não utilizam banco de produção. Não considerar a homologação
+Google/Firebase concluída até os testes reais, leitura entre dispositivos e negativa de
+conta indevida passarem. Publicar somente arquivos de interface/configuração pública;
+nunca publicar o JSON/CSV privado, HTML com fotos ou chaves administrativas.
