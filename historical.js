@@ -33,7 +33,8 @@ export function historicalRows(table){
 export function candidateMatches(row,books){
   const hi=canon(row.isbn),ha=authorsKey(row.author);
   const candidates=[];
-  for(const b of books){
+  const linked=books.filter(b=>str(b.provenance?.historical2010?.id)===row.id);
+  for(const b of linked.length?linked:books){
     const w=b.work||{},e=b.edition||{},ids=uniq([e.isbnReference,e.isbn10,e.isbn13].map(canon)),exactISBN=!!hi&&ids.includes(hi),isbnConflict=!!hi&&ids.length>0&&(!exactISBN||ids.length>1);
     const titleMatch=sameTitle(row.title,[w.title,w.subtitle].filter(Boolean).join(' '))||sameTitle(row.title,w.title);
     const authorMatch=!!ha&&arr(w.authors).some(a=>authorsKey(a)===ha);
@@ -101,6 +102,7 @@ export function applyHistorical(row,book){
   // Keep all bibliographic source values, including unusual ISBNs and non-matches,
   // but do not resurrect loans, alter covers, count, location or approval.
   p.historical2010={...row,id:row.id,source:'Controle de Livros (22/12/2010)'};
+  out.workflow={...out.workflow,userEdits:uniq([...arr(out.workflow?.userEdits),...compare.fill.map(x=>x.field),'provenance.historical2010']),updatedAt:new Date().toISOString()};
   return {book:out,...compare};
 }
 function xml(text){
