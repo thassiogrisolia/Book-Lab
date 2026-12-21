@@ -8,7 +8,7 @@
   <meta name="description" content="Book Lab — catálogo privado da sua biblioteca pessoal.">
   <title>Book Lab</title>
   <link rel="icon" type="image/svg+xml" href="favicon.svg">
-  <link rel="stylesheet" href="style.css?v=0.5">
+  <link rel="stylesheet" href="style.css?v=0.6.1">
 </head>
 <body>
   <a class="skip-link" href="#main-content" hidden>Pular para o catálogo</a>
@@ -23,7 +23,7 @@
       <p id="auth-status" class="auth-status">Verificando autenticação Google.</p>
       <p id="auth-error" class="auth-error" role="alert" hidden></p>
     </div>
-    <p class="auth-footer">Book Lab · v0.6 · Desenvolvido por thassio grisólia</p>
+    <p class="auth-footer">Book Lab · v0.6.1 · Desenvolvido por thassio grisólia</p>
   </section>
   <div id="app" class="app-shell" hidden>
     <header class="masthead">
@@ -33,7 +33,7 @@
           <div class="brand-separator" aria-hidden="true"></div>
           <a class="brand" href="./" aria-label="Book Lab, início">
             <img src="favicon.svg" alt="" width="46" height="46">
-            <span class="brand-wordmark">Book <strong>Lab</strong><small style="display:block;font:600 10px/1.15 system-ui;letter-spacing:.06em;color:var(--muted)">v0.6</small></span>
+            <span class="brand-wordmark">Book <strong>Lab</strong><small style="display:block;font:600 10px/1.15 system-ui;letter-spacing:.06em;color:var(--muted)">v0.6.1</small></span>
           </a>
         </div>
         <div class="header-actions" aria-label="Ferramentas do acervo">
@@ -164,18 +164,19 @@
     </main>
 
     <footer class="site-footer">
-      <span>Book Lab · v0.6</span>
+      <span>Book Lab · v0.6.1</span>
       <span>Desenvolvido por thassio grisólia</span>
     </footer>
   </div>
 
   <dialog id="book-dialog" aria-labelledby="dialog-title" class="book-dialog">
-    <form id="book-form" class="detail-form">
+    <form id="book-form" class="detail-form" novalidate>
       <header class="dialog-header">
         <div><span class="dialog-eyebrow">Ficha do exemplar</span><h2 id="dialog-title">Livro</h2></div>
         <button id="btn-close-dialog" type="button" class="icon-button" aria-label="Fechar ficha">×</button>
       </header>
       <div id="book-editor" class="book-editor"></div>
+      <div id="editor-feedback" class="editor-feedback" role="status" aria-live="polite" hidden></div>
       <footer class="dialog-footer">
         <button id="btn-delete-book" type="button" class="button button-danger" hidden>Excluir exemplar</button>
         <button id="btn-cancel-book" type="button" class="button button-quiet">Cancelar</button>
