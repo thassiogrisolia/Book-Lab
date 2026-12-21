@@ -73,14 +73,18 @@ const baseFilters = new Map([
 ]);
 
 function toast(message, type='info') {
-  const node = $('toast');
+  const inEditor=!!$('book-dialog')?.open;
+  const node = inEditor ? $('editor-feedback') : $('toast');
   if (!node) return;
+  const other=inEditor?$('toast'):$('editor-feedback');
+  if(other)other.hidden=true;
   node.textContent = message;
   node.hidden = false;
   node.classList.toggle('is-error',type==='error');
   node.setAttribute('role',type === 'error' ? 'alert' : 'status');
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => { node.hidden = true; }, type === 'error' ? 12000 : 6500);
+  // Modal dialogs are in the top layer. Keep validation/persistence errors visible inside them.
+  if(!inEditor||type!=='error')toastTimer = setTimeout(() => { node.hidden = true; }, type === 'error' ? 12000 : 6500);
 }
 
 function setAuthStatus(message,error='') {
@@ -655,7 +659,7 @@ function makeField(book, field) {
     for(const option of unique([...options,clean(value)]))input.add(new Option(option,option));input.value=clean(value);
   } else {
     input=el('input');input.type=kind==='integer'?'number':kind;input.value=clean(value);
-    if(kind==='number'||kind==='integer'){input.min=kind==='integer'?'1':'0';input.step=kind==='integer'?'1':'0.1';}
+    if(kind==='number'||kind==='integer'){input.min=kind==='integer'?'1':'0';input.step=kind==='integer'?'1':'any';}
   }
   input.name=path; input.dataset.kind=kind; if(options===true)input.required=true;
   wrapper.append(input);return wrapper;
@@ -886,7 +890,7 @@ function coverSearchPanel(book,autoStart){
   queryInput.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();if(!working)void run();}};
   remove.onclick=()=>{if(currentBook!==book||!confirm('Retirar a imagem digital e voltar à curadoria?'))return;setDraftField('media.rejectedCoverUrls',unique([...list(book.media?.rejectedCoverUrls),book.media?.digitalCover?.url]));setDraftField('media.digitalCover',null);setDraftField('media.cleanCoverData',false);setDraftField('workflow.coverApproval','Pendente');setDraftField('media.coverStatus','Pendente');const old=$('book-editor')?.querySelector('.editor-cover');old?.replaceWith(el('div','cover-placeholder editor-cover','Capa pendente'));alternativesOpen=true;draw();};
   const more=el('details','candidate-extra');more.append(el('summary','','Informar uma imagem encontrada em outra fonte'));
-  const url=el('input');url.type='url';url.placeholder='URL HTTPS da capa limpa';const submit=el('button','button button-outline','Conferir imagem');submit.type='button';
+  const url=el('input');url.type='text';url.inputMode='url';url.placeholder='URL HTTPS da capa limpa';const submit=el('button','button button-outline','Conferir imagem');submit.type='button';
   submit.onclick=()=>{const cleanURL=coverURL(url.value);if(!cleanURL){toast('Informe um endereço HTTPS válido de imagem.','error');return;}currentRanked=rankCovers(book,[{url:cleanURL,title:title(book),authors:list(book?.work?.authors),source:'Fonte informada por você',page:'',editionSpecific:false,isbns:[]},...currentRanked]);alternativesOpen=true;draw();};
   more.append(url,submit);section.append(more);
   const api=el('details','candidate-extra');api.append(el('summary','','Configuração opcional do Google Books'),el('p','field-help','A busca funciona sem configuração nas outras fontes. Caso o Google limite consultas por título, informe uma chave de navegador restrita à Books API e ao domínio do Book Lab. A chave fica somente nesta sessão; não é enviada ao Firebase.'));
@@ -977,6 +981,7 @@ function openBook(id=null) {
   if($('btn-delete-book'))$('btn-delete-book').hidden=creating;
   const dialog=$('book-dialog'),editor=$('book-editor'); if(!dialog||!editor)return;
   const heading=$('dialog-title')||$('book-dialog-title');if(heading)heading.textContent=creating?'Nova ficha':title(currentBook);
+  if($('editor-feedback')){$('editor-feedback').hidden=true;$('editor-feedback').textContent='';}
   editor.replaceChildren();
   const summary=el('div','editor-summary'); summary.append(el('p','field-help',creating?'Identificador será preservado ao salvar.':`${bookId(currentBook)} / ${state(currentBook)} / ${approval(currentBook)}`));
   const src=coverImage(currentBook);
@@ -1018,32 +1023,63 @@ function openBook(id=null) {
 }
 
 function setDirty(){dirty=true;}
-function closeEditor(force=false){if(syncBusy&&!force)return;if(dirty&&!force&&!confirm('Descartar alterações não salvas?'))return;editorCoverSearch?.abort();editorCoverSearch=null;dirty=false;currentBook=null;const dialog=$('book-dialog');if(dialog?.close)dialog.close();else dialog?.removeAttribute('open');}
+function closeEditor(force=false){if(syncBusy&&!force)return;if(dirty&&!force&&!confirm('Descartar alterações não salvas?'))return;editorCoverSearch?.abort();editorCoverSearch=null;dirty=false;currentBook=null;if($('editor-feedback')){$('editor-feedback').hidden=true;$('editor-feedback').textContent='';}const dialog=$('book-dialog');if(dialog?.close)dialog.close();else dialog?.removeAttribute('open');}
 async function saveEditor(event){
-  event.preventDefault();if(!currentBook||!authUser||syncBusy)return;
-  const epoch=authEpoch, uid=authUser.uid, localStore=store;
-  const form=$('book-form');if(form?.reportValidity&&!form.reportValidity())return;
-  const edit=clone(currentBook);
-  for(const field of $('book-editor').querySelectorAll('[name]')){
-    const kind=field.dataset.kind;let value=field.value.trim();
-    if(kind==='list')value=unique(value.split(/[;\n]+/).map(x=>x.trim()).filter(Boolean));
-    else if(kind==='number'||kind==='integer')value=value===''?'':Number(value);
-    pathSet(edit,field.name,value);
+  event.preventDefault();
+  if(!currentBook||!authUser)return;
+  if(syncBusy){toast('Aguarde a operação em andamento e tente salvar novamente.','error');return;}
+  const epoch=authEpoch, uid=authUser.uid, localStore=store, wasCreating=creating;
+  if($('editor-feedback'))$('editor-feedback').hidden=true;
+  const fields=[...$('book-editor').querySelectorAll('[name]')];
+  // Only the fields that belong to the saved record may block saving.
+  // Auxiliary search controls are separately validated by their own actions.
+  for(const field of fields){
+    if(!field.checkValidity()) {
+      toast('Confira '+fieldLabel(field.name)+': '+(field.validationMessage||'valor inválido.'),'error');
+      field.scrollIntoView({block:'center'});field.focus({preventScroll:true});return;
+    }
   }
-  if(!clean(edit.work?.title)){toast('Informe o título.','error');return;}
-  const loanInfo=edit.ownership?.loan;
-  if(loan(edit)&&loanInfo?.loanDate&&loanInfo?.dueDate&&loanInfo.dueDate<loanInfo.loanDate){toast('A previsão de devolução não pode anteceder a data de empréstimo.','error');return;}
-  if(approved(edit.workflow?.coverApproval)&&!coverImage(edit)&&!approved(currentBook.workflow?.coverApproval)){toast('Para homologar a capa, selecione uma imagem digital ou anexe uma capa limpa.','error');return;}
-  edit.workflow.catalogApproval=edit.workflow.approval;
-  // Maintain historical aliases for compatibility while leaving the raw evidence and edition candidates untouched.
-  Object.assign(edit,{titulo:edit.work.title,autor_ou_credito:list(edit.work.authors).join('; '),local:edit.ownership.local,grupo:edit.work.group,
-    editora:edit.edition?.publisher,ano:edit.edition?.year,paginas:edit.edition?.pages,observacoes:edit.workflow?.notes,
-    situacao:edit.workflow?.editionStatus,aprovacao:edit.workflow?.approval,tipo_de_capa:edit.media?.coverType,
-    idioma_referencia:edit.work?.language,isbn_referencia:edit.edition?.isbnReference,updatedAt:new Date().toISOString()});
-  setSyncBusy(true);
-  try{markCloudDirty();await localStore.upsert(edit);if(!sessionStill(epoch,uid))return;closeEditor(true);refreshFilters();render();toast(creating?'Ficha adicionada.':'Ficha atualizada.');}
-  catch(error){if(sessionStill(epoch,uid)){refreshFilters();render();toast('Não foi possível salvar: '+(error?.message||'erro no armazenamento local'),'error');}}
-  finally{if(sessionStill(epoch,uid))setSyncBusy(false);}
+  let edit;
+  try{
+    edit=clone(currentBook);
+    for(const field of fields){
+      const kind=field.dataset.kind;let value=field.value.trim();
+      if(kind==='list')value=unique(value.split(/[;\n]+/).map(x=>x.trim()).filter(Boolean));
+      else if(kind==='number'||kind==='integer')value=value===''?'':Number(value);
+      pathSet(edit,field.name,value);
+    }
+    if(!clean(edit.work?.title)){toast('Informe o título.','error');return;}
+    const loanInfo=edit.ownership?.loan;
+    if(loan(edit)&&loanInfo?.loanDate&&loanInfo?.dueDate&&loanInfo.dueDate<loanInfo.loanDate){toast('A previsão de devolução não pode anteceder a data de empréstimo.','error');return;}
+    if(approved(edit.workflow?.coverApproval)&&!coverImage(edit)&&!approved(currentBook.workflow?.coverApproval)){toast('Para homologar a capa, selecione uma imagem digital ou anexe uma capa limpa.','error');return;}
+    edit.workflow.catalogApproval=edit.workflow.approval;
+    Object.assign(edit,{titulo:edit.work.title,autor_ou_credito:list(edit.work.authors).join('; '),local:edit.ownership.local,grupo:edit.work.group,
+      editora:edit.edition?.publisher,ano:edit.edition?.year,paginas:edit.edition?.pages,observacoes:edit.workflow?.notes,
+      situacao:edit.workflow?.editionStatus,aprovacao:edit.workflow?.approval,tipo_de_capa:edit.media?.coverType,
+      idioma_referencia:edit.work?.language,isbn_referencia:edit.edition?.isbnReference,updatedAt:new Date().toISOString()});
+  }catch(error){toast('Não foi possível preparar a ficha: '+(error?.message||'dados inválidos'),'error');return;}
+  editorCoverSearch?.abort();editorCoverSearch=null;
+  // Preserve the prior in-memory catalog if the browser refuses the write.
+  const priorBooks=localStore.books.slice(),priorMeta=localStore.meta;
+  setSyncBusy(true,'Salvando ficha…');
+  const saveButton=$('btn-save-book'),originalLabel=saveButton?.textContent;
+  if(saveButton)saveButton.textContent='Salvando…';
+  toast('Gravando alterações neste navegador…');
+  let saved=false;
+  try{markCloudDirty();await localStore.upsert(edit);saved=true;}
+  catch(error){
+    localStore.books=priorBooks;localStore.meta=priorMeta;
+    if(sessionStill(epoch,uid)){
+      dirty=true;toast('O navegador não conseguiu gravar a ficha. Suas alterações continuam abertas. '+(error?.message||'Tente novamente.'),'error');
+    }
+  }finally{
+    if(sessionStill(epoch,uid)){if(saveButton)saveButton.textContent=originalLabel;setSyncBusy(false);}
+  }
+  if(saved&&sessionStill(epoch,uid)){
+    closeEditor(true);
+    try{refreshFilters();render();}catch(error){toast('Ficha gravada no navegador, mas a lista não pôde ser atualizada. Reabra o Book Lab.','error');return;}
+    toast(wasCreating?'Ficha adicionada. Envie à nuvem para sincronizar.':'Ficha atualizada. Envie à nuvem para sincronizar.');
+  }
 }
 
 async function handleImport(file){
@@ -1136,7 +1172,7 @@ async function init(){
   });
   for(const [id,step] of [['room-page-prev',-1],['room-page-next',1]])$(id)?.addEventListener('click',()=>{roomPage+=step;render();$('room-scene')?.scrollIntoView({block:'start'});});
   window.addEventListener('resize',()=>{if(activeView==='room'&&authUser&&columnsForRoom()!==roomColumnCount)render();});
-  $('book-form')?.addEventListener('submit',saveEditor);
+  const bookForm=$('book-form');if(bookForm){bookForm.noValidate=true;bookForm.addEventListener('submit',saveEditor);}
   $('btn-delete-book')?.addEventListener('click',()=>{if(currentBook&&!creating)void changeTrash(bookId(currentBook),true);});
   for(const id of ['btn-cancel-book','btn-close-dialog'])$(id)?.addEventListener('click',()=>closeEditor());
   $('book-dialog')?.addEventListener('cancel',event=>{event.preventDefault();closeEditor();});
