@@ -134,3 +134,10 @@ nunca publicar o JSON/CSV privado, HTML com fotos ou chaves administrativas.
 - Medidas decimais têm precisão livre e erros de validação aparecem junto aos controles da ficha.
 - Erros de gravação mantêm o rascunho aberto, restauram o catálogo em memória e permitem nova tentativa.
 - A edição continua local até o comando **Enviar à nuvem**.
+
+
+## v0.6.2 — enquadramento das capas digitais
+
+- Detecta margens claras ou transparentes uniformes quando o navegador permite ler os pixels da imagem. Preserva a proporção da arte, sem substituir a imagem de origem.
+- Caso a imagem esteja protegida por CORS ou o recorte automático seja inconclusivo, abra a ficha e acesse **Ajustar enquadramento da capa**. Use **Remover laterais**, ajuste as quatro margens ou retorne à imagem original. Salve a ficha e envie à nuvem para conservar a edição manual.
+- O enquadramento é vinculado à imagem selecionada, não se aplica automaticamente a uma imagem diferente. As fotos de referência e os dados da edição permanecem intactos.
