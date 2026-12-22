@@ -45,3 +45,33 @@ test('bibliographic scan state and search classification',()=>{
   assert.equal(scanPending({}),true);
   assert.equal(filterBooks([normalizeBook({id:'x',edition:{cdd:'823.912'}})],{query:'823.912'}).length,1);
 });
+
+test('historical: spelling variation with confirmed ISBN',()=>{
+  const record={...row,title:'Roverandon',author:'Tolkien, J. R. R.'};
+  const book=normalizeBook({
+    id:'R1',
+    work:{title:'Roverandom',authors:['J. R. R. Tolkien']},
+    edition:{isbnReference:row.isbn}
+  });
+  assert.equal(reconcilePlan([record],[book])[0].selected,'R1');
+});
+
+test('historical: different volume numbers without ISBN',()=>{
+  const record={...row,title:'Livro Exemplo 1',isbn:''};
+  const book=normalizeBook({
+    id:'V2',
+    work:{title:'Livro Exemplo 2',authors:['Ana Silva']}
+  });
+  assert.equal(reconcilePlan([record],[book])[0].candidates.length,0);
+});
+
+test('historical: similar title without confirmed ISBN requires review',()=>{
+  const record={...row,title:'Livro ExempIo',isbn:''};
+  const book=normalizeBook({
+    id:'S1',
+    work:{title:'Livro Exemplo',authors:['Ana Silva']}
+  });
+  const plan=reconcilePlan([record],[book])[0];
+  assert.equal(plan.candidates.length,1);
+  assert.equal(plan.selected,'');
+});

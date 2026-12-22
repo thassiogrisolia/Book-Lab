@@ -10,7 +10,32 @@ const at=(obj,path)=>path.split('.').reduce((v,k)=>v?.[k],obj);
 const put=(obj,path,value)=>{const [root,field]=path.split('.');obj[root]={...obj[root],[field]:value};};
 const canon=v=>/^[0-9Xx\s.-]+$/.test(str(v))&&normalizeISBN(v).valid?normalizeISBN(v).isbn13:'';
 const authorsKey=v=>key(v).split(' ').filter(Boolean).sort().join(' ');
-const sameTitle=(a,b)=>{const x=key(a),y=key(b);return !!x&&!!y&&(x===y||Math.min(x.length,y.length)>=12&&(x.startsWith(y+' ')||y.startsWith(x+' ')));};
+const titleKey=v=>key(str(v).replace(/&/g,' e '));
+const sameTitle=(a,b)=>{const x=titleKey(a),y=titleKey(b);return !!x&&!!y&&(x===y||Math.min(x.length,y.length)>=12&&(x.startsWith(y+' ')||y.startsWith(x+' ')));};
+const editDistance=(a,b)=>{
+  let prev=Array.from({length:b.length+1},(_,i)=>i);
+  for(let i=1;i<=a.length;i++){
+    const next=[i];
+    for(let j=1;j<=b.length;j++){
+      next[j]=Math.min(
+        next[j-1]+1,
+        prev[j]+1,
+        prev[j-1]+(a[i-1]===b[j-1]?0:1)
+      );
+    }
+    prev=next;
+  }
+  return prev[b.length];
+};
+const nearTitle=(a,b)=>{
+  const x=titleKey(a),y=titleKey(b);
+  if(Math.min(x.length,y.length)<8)return false;
+  const nx=x.match(/\d+/g)||[];
+  const ny=y.match(/\d+/g)||[];
+  if(nx.join('|')!==ny.join('|'))return false;
+  const limit=Math.min(2,Math.floor(Math.min(x.length,y.length)/8));
+  return editDistance(x,y)<=limit;
+};
 const uniq=a=>[...new Set(a.filter(Boolean))];
 const year=v=>/^(?:1[0-9]{3}|20[0-9]{2})$/.test(str(v))?str(v):'';
 const splitSubjects=v=>str(v).split(/(?:^|\s+)\d+\.\s*|[;\n]+/).map(str).filter(x=>!blank(x));
@@ -41,9 +66,10 @@ export function candidateMatches(row,books){
     const existing=str(b.provenance?.historical2010?.id);
     if(existing===row.id){candidates.push({id:b.id,book:b,score:9,safe:!isbnConflict,blocked:isbnConflict,reason:isbnConflict?'Vínculo antigo com ISBN divergente — conferir':'Vínculo histórico anterior'});continue;}
     if(existing&&existing!==row.id)continue;
-    if(!exactISBN&&!titleMatch)continue;
+    const similarTitle=authorMatch&&nearTitle(row.title,w.title);
+    if(!exactISBN&&!titleMatch&&!similarTitle)continue;
     if(isbnConflict){candidates.push({id:b.id,book:b,score:0,safe:false,blocked:true,reason:'ISBN de edição diferente — não mesclar'});continue;}
-    const safe=exactISBN&&titleMatch&&authorMatch;
+    const safe=exactISBN&&authorMatch&&(titleMatch||similarTitle);
     candidates.push({id:b.id,book:b,score:exactISBN?5+(titleMatch?2:0)+(authorMatch?1:0):2+(authorMatch?1:0),safe,reason:exactISBN?(safe?'ISBN, título e autoria coincidem':'ISBN coincide; confira título/autoria'):(authorMatch?'Título e autoria; edição a conferir':'Título semelhante; edição a conferir')});
   }
   return candidates.sort((a,b)=>b.score-a.score||String(a.id).localeCompare(String(b.id)));
@@ -54,7 +80,8 @@ export function reconcilePlan(rows,books){
   for(const p of plans)for(const c of p.candidates.filter(c=>c.safe))counts.set(c.id,(counts.get(c.id)||0)+1);
   for(const p of plans){
     const valid=p.candidates.filter(c=>!c.blocked);
-    if(valid.length===1&&valid[0].safe&&counts.get(valid[0].id)===1)p.selected=valid[0].id;
+    const safe=valid.filter(c=>c.safe);
+    if(safe.length===1&&counts.get(safe[0].id)===1)p.selected=safe[0].id;
   }
   return plans;
 }
@@ -90,7 +117,7 @@ export function applyHistorical(row,book){
   const compare=fieldComparison(row,book);
   const existing=str(book.provenance?.historical2010?.id);
   if(existing&&existing!==row.id)throw new Error('Ficha já vinculada a outro exemplar histórico.');
-  const out=JSON.parse(JSON.stringify(book)),p=out.provenance={...out.provenance};
+  const out=structuredClone(book),p=out.provenance={...out.provenance};
   p.fields={...p.fields};p.conflicts=arr(p.conflicts).slice();
   for(const item of compare.fill){
     put(out,item.field,item.value);

@@ -1,3 +1,4 @@
+import {researchExpanded,crossValidateBibliography,findCatalogReference} from './bibliography.js?v=0.7.1';
 import { BookStore, filterBooks, getStats, getCollections, downloadText, isApproved, getConfirmedCover, normalizeISBN, normalizeBook } from './data.js?v=0.7.0';
 import {readHistoricalWorkbook,reconcilePlan,fieldComparison,applyHistorical} from './historical.js?v=0.7.0';
 import {buildCapturePanel,scanPending,evidenceSize} from './inventory.js?v=0.7.0';
@@ -1308,7 +1309,7 @@ function startScan(){
   if(next)openBook(bookId(next),true);else toast('Nenhuma ficha disponível nesta fila. Exemplares emprestados ou ausentes permanecem pendentes.');
 }
 function historyClose(){
-  const session=historySession;historySession=null;$('history-results')?.replaceChildren();
+  const session=historySession;session?.researchController?.abort();historySession=null;$('history-results')?.replaceChildren();
   if($('history-file'))$('history-file').value='';
   if(session&&sessionStill(session.epoch,session.uid))setSyncBusy(false);
 }
@@ -1330,7 +1331,133 @@ function drawHistory(){
       updateSummary();
     };
     select.onchange=update;
-    info.append(select,counts);row.append(info);rows.append(row);detail.push(update);
+    const researchButton=el('button','button button-outline','Pesquisar bibliografia');
+    researchButton.type='button';
+
+    const researchOutput=el('div','bibliography-results');
+    researchOutput.setAttribute('aria-live','polite');
+
+    researchButton.onclick=async(fromBatch=false)=>{
+      if(historySession!==s||!sessionStill(s.epoch,s.uid)||s.applying||s.researchRunning||(s.batchRunning&&fromBatch!==true))return;
+
+      s.researchRunning=true;updateSummary();researchButton.disabled=true;
+      researchButton.textContent='Pesquisando...';
+
+      researchOutput.replaceChildren(
+        el('p','field-help','Consultando fontes bibliograficas...')
+      );
+
+      try{
+        const reference=findCatalogReference(
+          record,store.activeBooks
+        )||{};
+
+        s.researchController=new AbortController();const result=await researchExpanded(record,reference,{signal:s.researchController.signal});
+
+        if(historySession!==s||!sessionStill(s.epoch,s.uid))return;
+
+        const report=crossValidateBibliography(
+          record,result,reference
+        );
+
+        researchOutput.replaceChildren();
+
+        if(reference.id){
+          researchOutput.append(el(
+            'p','field-help',
+            'Referencia do acervo: '+reference.id+' - '+reference.title
+          ));
+        }
+
+        researchOutput.append(el(
+          'strong','',
+          report.candidates.length+' resultados bibliograficos'
+        ));
+
+        const labels={
+          'edition-candidate':'Edicao candidata',
+          'work-candidate':'Obra candidata',
+          'different-edition':'Outra edicao',
+          'isbn-candidate':'ISBN a confirmar',
+          'review':'Revisao necessaria'
+        };
+
+        for(const c of report.candidates){
+          const item=el('div','bibliography-candidate');
+
+          item.append(
+            el('strong','',c.title),
+            el('p','field-help',[
+              labels[c.state]||c.state,
+              c.source,
+              (c.authors||[]).join('; '),
+              c.publisher,
+              c.date,
+              c.pages?c.pages+' paginas':'',
+              c.originalYear?'Ano informado: '+c.originalYear:'',
+              (c.isbns||[]).slice(0,3).join(', ')
+            ].filter(Boolean).join(' | '))
+          );
+
+          try{
+            const url=new URL(c.url);
+
+            if(url.protocol==='https:'||url.protocol==='http:'){
+              const link=el('a','','Consultar fonte');
+              link.href=url.href;
+              link.target='_blank';
+              link.rel='noopener noreferrer';
+              item.append(link);
+            }
+          }catch{}
+
+          researchOutput.append(item);
+        }
+
+        for(const conflict of report.conflicts){
+          researchOutput.append(el(
+            'p','bibliography-warning',
+            'Divergencia: '+conflict.field+' - '+
+            conflict.alternatives.map(a=>
+              a.value+' ('+a.sources.join(', ')+')'
+            ).join(' / ')
+          ));
+        }
+
+        for(const suggestion of report.suggestions){
+          researchOutput.append(el(
+            'p','field-help',
+            'ISBN sugerido: '+suggestion.candidate+
+            ' | Original preservado: '+suggestion.original
+          ));
+        }
+
+        if(report.errors.length){
+          researchOutput.append(el(
+            'p','field-help',
+            'Limitacoes das fontes: '+report.errors.join('; ')
+          ));
+        }
+
+        researchOutput.append(el(
+          'p','field-help',
+          'Pesquisa informativa. Nenhum dado foi alterado.'
+        ));
+
+      }catch(error){
+        if(historySession===s&&sessionStill(s.epoch,s.uid)){
+          researchOutput.replaceChildren(
+            el('p','field-help',error.message||'Falha na pesquisa.')
+          );
+        }
+      }finally{
+        s.researchController=null;s.researchRunning=false;researchButton.disabled=false;if(historySession===s&&sessionStill(s.epoch,s.uid))updateSummary();
+        researchButton.textContent='Pesquisar bibliografia';
+      }
+    };
+
+    info.append(select,counts,researchButton,researchOutput);
+    row.append(info);rows.append(row);detail.push(update);
   }
   const controls=el('div','history-actions'),download=el('button','button button-outline','Baixar relatório JSON'),apply=el('button','button button-primary','Salvar arquivo histórico e conciliar');download.type=apply.type='button';
   const selections=()=>s.plans.filter(p=>p.selected);
@@ -1339,13 +1466,13 @@ function drawHistory(){
     let fields=0,conflicts=0;
     for(const p of selected){const b=p.candidates.find(c=>c.id===p.selected)?.book;if(b){const f=fieldComparison(p.row,b);fields+=f.fill.length;conflicts+=f.conflicts.length;}}
     summary.textContent=s.plans.length+' registros históricos · '+selected.length+' vinculados · '+fields+' preenchimentos possíveis · '+conflicts+' divergências'+(duplicate?' · Há exemplar escolhido mais de uma vez. Corrija antes de salvar.':'');
-    apply.disabled=duplicate||s.applying;
+    apply.disabled=duplicate||s.applying||!!s.batchRunning||!!s.researchRunning;
   }
   download.onclick=()=>{if(!sessionStill(s.epoch,s.uid))return;
     const report=s.plans.map(p=>({historico:p.row,selecionado:p.selected||null,alternativas:p.candidates.map(c=>({id:c.id,titulo:title(c.book),motivo:c.reason,impedido:!!c.blocked})),comparacao:p.selected?fieldComparison(p.row,p.candidates.find(c=>c.id===p.selected).book):null}));
     downloadText('Book-Lab-conciliacao-2010.json',JSON.stringify(report,null,2),'application/json');};
   apply.onclick=async()=>{
-    if(historySession!==s||!sessionStill(s.epoch,s.uid)||s.applying)return;
+    if(historySession!==s||!sessionStill(s.epoch,s.uid)||s.applying||s.researchRunning||s.batchRunning)return;
     const selected=selections();if(new Set(selected.map(p=>p.selected)).size!==selected.length)return;
     if(!confirm('Salvar os '+s.plans.length+' registros no arquivo histórico privado e preencher somente campos vazios das '+selected.length+' fichas vinculadas? Nenhuma ficha será criada ou removida. Divergências e capas serão preservadas.'))return;
     s.applying=true;apply.disabled=true;download.disabled=true;for(const input of rows.querySelectorAll('select'))input.disabled=true;if($('btn-history-close'))$('btn-history-close').disabled=true;
@@ -1368,7 +1495,58 @@ function drawHistory(){
     }catch(error){if(!persisted){localStore.books=oldBooks;localStore.meta=oldMeta;}if(sessionStill(s.epoch,s.uid)){if(persisted){$('history-dialog')?.close();toast('Conciliação gravada. Reabra o Book Lab para atualizar a visualização.','error');}else{s.applying=false;download.disabled=false;for(const input of rows.querySelectorAll('select'))input.disabled=false;summary.textContent='Falha ao salvar: '+error.message;apply.disabled=false;}}}
     finally{if(sessionStill(s.epoch,s.uid)&&$('btn-history-close'))$('btn-history-close').disabled=false;}
   };
-  controls.append(download,apply);target.append(controls,rows);
+  const batch=el('button','button button-outline','Pesquisar pendencias');
+  const stop=el('button','button button-outline','Interromper pesquisa');
+  const progress=el('p','field-help');
+
+  batch.type=stop.type='button';
+  stop.hidden=true;
+  let interrupted=false;
+
+  stop.onclick=()=>{
+    interrupted=true;
+    progress.textContent='Interrompendo apos a consulta atual...';
+  };
+
+  batch.onclick=async()=>{
+    if(s.applying||s.batchRunning||s.researchRunning||historySession!==s||!sessionStill(s.epoch,s.uid))return;
+
+    interrupted=false;
+    s.batchRunning=true;
+    batch.disabled=true;
+    apply.disabled=true;
+    stop.hidden=false;
+
+    const pending=[...rows.querySelectorAll('.history-row')]
+      .filter(row=>!row.querySelector('select')?.value);
+
+    let completed=0;
+
+    try{
+      for(const row of pending){
+        if(interrupted||historySession!==s||!sessionStill(s.epoch,s.uid))break;
+
+        progress.textContent='Pesquisando '+(completed+1)+' de '+pending.length;
+
+        const button=[...row.querySelectorAll('button')]
+          .find(b=>b.textContent==='Pesquisar bibliografia');
+
+        if(button&&!button.disabled){
+          await button.onclick(true);
+          completed++;
+        }
+      }
+    }finally{
+      s.batchRunning=false;batch.disabled=false;
+      stop.hidden=true;
+      progress.textContent=completed+' de '+pending.length+
+        ' registros pesquisados nesta rodada.';
+      if(historySession===s&&sessionStill(s.epoch,s.uid))updateSummary();
+    }
+  };
+
+  controls.append(batch,stop,download,apply);
+  target.append(controls,progress,rows);
   // All controls exist before computing the initial totals.
   detail.forEach(fn=>fn());
 }

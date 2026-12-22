@@ -366,3 +366,23 @@ select { width: 100%; min-height: 44px; padding: 10px 27px 10px 12px; border: 1p
 @media(max-width:620px){.capture-groups{grid-template-columns:1fr}.history-dialog .book-editor{max-height:calc(90dvh - 80px)}.history-actions .button{flex:1}.inventory-tools .button{width:100%;justify-content:center}}
 
 .active-subject{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:8px 12px;border:1px solid var(--line);border-radius:6px;margin:8px 0;color:var(--brass);font-size:.85rem}.active-subject[hidden]{display:none}
+
+/* Bibliographic research */
+.bibliography-results:empty {
+  display: none;
+}
+.bibliography-results {
+  display: grid;
+  gap: 10px;
+  margin-top: 10px;
+  overflow-wrap: anywhere;
+}
+.bibliography-candidate {
+  padding: 12px;
+  border: 1px solid rgba(128,128,128,.25);
+  border-radius: 10px;
+}
+.bibliography-warning {
+  color: #d97706;
+  font-weight: 600;
+}
