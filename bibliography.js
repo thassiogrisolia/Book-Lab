@@ -329,6 +329,16 @@ export function assessBibliography(record,result,reference={}){
 }
 
 
+// A gateway is not an independent bibliographic source.
+export function sourceFamily(source){
+  const k=bibKey(source);
+  if(k.includes('google books'))return 'google-books';
+  if(k.includes('open library'))return 'open-library';
+  if(/\bcbl\b/.test(k))return 'cbl';
+  if(k.includes('mercado editorial'))return 'mercado-editorial';
+  return null;
+}
+
 export function crossValidateBibliography(record,result,reference={}){
   const assessment=assessBibliography(record,result,reference);
 
@@ -339,13 +349,15 @@ export function crossValidateBibliography(record,result,reference={}){
     arr(c.isbns).includes(expected)
   );
 
+  const identityConflicts=editions.filter(c=>c.state!=='edition-candidate');
+  const eligible=editions.filter(c=>c.state==='edition-candidate');
   const fields=['title','publisher','date','pages','language'];
   const agreements=[],conflicts=[],singleSource=[];
 
   for(const field of fields){
     const values=new Map();
 
-    for(const row of editions){
+    for(const row of eligible){
       const value=text(row[field]);
       if(!value)continue;
 
@@ -356,6 +368,7 @@ export function crossValidateBibliography(record,result,reference={}){
         values.set(key,{
           value,
           sources:[],
+          sourceFamilies:[],
           references:[]
         });
       }
@@ -366,6 +379,8 @@ export function crossValidateBibliography(record,result,reference={}){
         entry.sources.push(row.source);
       }
 
+      const family=sourceFamily(row.source);
+      if(family&&!entry.sourceFamilies.includes(family))entry.sourceFamilies.push(family);
       if(row.url&&!entry.references.includes(row.url)){
         entry.references.push(row.url);
       }
@@ -378,7 +393,7 @@ export function crossValidateBibliography(record,result,reference={}){
     }else if(alternatives.length===1){
       const entry=alternatives[0];
 
-      if(entry.sources.length>=2){
+      if(entry.sourceFamilies.length>=2){
         agreements.push({field,...entry});
       }else{
         singleSource.push({field,...entry});
@@ -389,6 +404,7 @@ export function crossValidateBibliography(record,result,reference={}){
   return {
     ...assessment,
     agreements,
+    identityConflicts,
     conflicts,
     singleSource,
     requiresReview:true,
