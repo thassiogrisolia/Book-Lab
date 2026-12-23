@@ -140,3 +140,31 @@ test('bibliography: approved catalog reference',async()=>{
     {...book,edition:{isbn13:'9788598078441'}}
   ]),null);
 });
+
+
+test('title-only homonyms remain separate candidates',async()=>{
+ const {crossValidateBibliography}=await import('../bibliography.js');
+ const r=crossValidateBibliography({title:'Livro Exemplo'},{rows:[
+ {...candidate,source:'Open Library'},
+ {...candidate,authors:['Outra Pessoa'],source:'Google Books'}
+ ]});
+ assert.equal(r.titleIdentityCandidates.length,2);
+ assert.equal(r.agreements.length,0);
+});
+test('ISBN-only corroboration does not require input author or title',async()=>{
+ const {crossValidateBibliography}=await import('../bibliography.js');
+ const r=crossValidateBibliography({isbn:record.isbn},{rows:[
+ {...candidate,source:'Open Library'},
+ {...candidate,source:'Google Books'}
+ ]});
+ assert.ok(r.agreements.some(a=>a.field==='title'));
+});
+test('ISBN-only conflicting identities remain unresolved',async()=>{
+ const {crossValidateBibliography}=await import('../bibliography.js');
+ const r=crossValidateBibliography({isbn:record.isbn},{rows:[
+ {...candidate,source:'Open Library'},
+ {...candidate,title:'Outro Livro',source:'Google Books'}
+ ]});
+ assert.equal(r.agreements.length,0);
+ assert.equal(r.identityConflicts.length,2);
+});
