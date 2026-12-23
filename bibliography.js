@@ -376,6 +376,16 @@ export function crossValidateBibliography(record,result,reference={}){
   // Discovery remains a candidate, never an automatic edition confirmation.
   const workCandidates=assessment.candidates.filter(c=>c.state==='work-candidate');
   const workAgreements=[];
+  const titleCandidates=new Map();
+  if(title&&!author&&!expected){
+    for(const c of assessment.candidates){
+      if(bibKey(c.title)!==title||!arr(c.authors).length)continue;
+      const key=JSON.stringify(arr(c.authors).map(authorKey).sort());
+      if(!titleCandidates.has(key))titleCandidates.set(key,[]);
+      titleCandidates.get(key).push(c);
+    }
+  }
+  const titleIdentityCandidates=[...titleCandidates.values()].map(rows=>({title:rows[0].title,authors:rows[0].authors,rows,sourceFamilies:[...new Set(rows.map(r=>sourceFamily(r.source)).filter(Boolean))]}));
   if(title&&author){
     const families=[...new Set(workCandidates.map(c=>sourceFamily(c.source)).filter(Boolean))];
     if(families.length>=2)workAgreements.push({field:'title',value:workCandidates[0].title,sourceFamilies:families,level:'work'});
@@ -435,6 +445,7 @@ export function crossValidateBibliography(record,result,reference={}){
     agreements,
     identityConflicts,
     editionCandidates,
+    titleIdentityCandidates,
     workAgreements,
     conflicts,
     singleSource,
