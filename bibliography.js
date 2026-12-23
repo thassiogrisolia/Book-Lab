@@ -349,8 +349,32 @@ export function crossValidateBibliography(record,result,reference={}){
     arr(c.isbns).includes(expected)
   );
 
-  const identityConflicts=editions.filter(c=>c.state!=='edition-candidate');
-  const eligible=editions.filter(c=>c.state==='edition-candidate');
+  // Missing input identity is not contradictory evidence.
+  const title=bibKey(reference.title||record.title);
+  const author=authorKey(reference.author||record.author);
+  const incompatible=c=>(title&&bibKey(c.title)!==title)||
+    (author&&arr(c.authors).length&&!arr(c.authors).some(a=>authorKey(a)===author));
+  const identityConflicts=editions.filter(incompatible);
+  const eligible=editions.filter(c=>!incompatible(c)&&c.title&&arr(c.authors).length);
+  // Without an input ISBN, group compatible candidates by their reported edition.
+  // Never combine metadata from different ISBN groups.
+  const groups=new Map();
+  if(!expected&&title&&author){
+    for(const c of assessment.candidates){
+      if(c.editionSpecific===false||c.state!=='work-candidate'||c.isbns.length!==1)continue;
+      const code=c.isbns[0];
+      if(!groups.has(code))groups.set(code,[]);
+      groups.get(code).push(c);
+    }
+  }
+  const editionCandidates=[...groups].map(([isbn,rows])=>({isbn,rows,sourceFamilies:[...new Set(rows.map(r=>sourceFamily(r.source)).filter(Boolean))]}));
+  // Discovery remains a candidate, never an automatic edition confirmation.
+  const workCandidates=assessment.candidates.filter(c=>c.state==='work-candidate');
+  const workAgreements=[];
+  if(title&&author){
+    const families=[...new Set(workCandidates.map(c=>sourceFamily(c.source)).filter(Boolean))];
+    if(families.length>=2)workAgreements.push({field:'title',value:workCandidates[0].title,sourceFamilies:families,level:'work'});
+  }
   const fields=['title','publisher','date','pages','language'];
   const agreements=[],conflicts=[],singleSource=[];
 
@@ -405,6 +429,8 @@ export function crossValidateBibliography(record,result,reference={}){
     ...assessment,
     agreements,
     identityConflicts,
+    editionCandidates,
+    workAgreements,
     conflicts,
     singleSource,
     requiresReview:true,
