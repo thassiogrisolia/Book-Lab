@@ -355,7 +355,12 @@ export function crossValidateBibliography(record,result,reference={}){
   const incompatible=c=>(title&&bibKey(c.title)!==title)||
     (author&&arr(c.authors).length&&!arr(c.authors).some(a=>authorKey(a)===author));
   const identityConflicts=editions.filter(incompatible);
-  const eligible=editions.filter(c=>!incompatible(c)&&c.title&&arr(c.authors).length);
+  let eligible=editions.filter(c=>!incompatible(c)&&c.title&&arr(c.authors).length);
+  const identityKeys=new Set(eligible.map(c=>JSON.stringify([bibKey(c.title),arr(c.authors).map(authorKey).sort()])));
+  if(identityKeys.size>1){
+    identityConflicts.push(...eligible);
+    eligible=[];
+  }
   // Without an input ISBN, group compatible candidates by their reported edition.
   // Never combine metadata from different ISBN groups.
   const groups=new Map();
