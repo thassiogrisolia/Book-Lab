@@ -41,3 +41,22 @@ test('runner does not leak gold and resumes without repeated research',async()=>
  assert.deepEqual(first.predictions,second.predictions);
  await assert.rejects(run([record],refs,{research,checkpoint,mode:'title'}));
 });
+
+test('runner blocks otherwise strong agreements when identity conflict exists',async()=>{
+ const refs=[{id:record.id,fields:{publisher:{value:'Example Press',status:'verified',evidence:'synthetic'}}}];
+ const diagnostic={results:[]};
+ const r=await run([record],refs,{diagnostic,research:async()=>result([row('Google Books'),row('Open Library'),row('BrasilAPI - cbl',{title:'Other volume'})])});
+ assert.deepEqual(r.predictions[0].fields,{});
+ assert.ok(r.summary.blockedFields>0);
+ assert.equal(r.benchmark.fields.publisher.inconclusive,1);
+ assert.deepEqual(r.diagnostic,diagnostic);
+});
+test('failed checkpoint can be retried explicitly',async()=>{
+ let checkpoint;
+ const refs=[{id:record.id,fields:{publisher:{value:'Example Press',status:'verified',evidence:'synthetic'}}}];
+ await run([record],refs,{research:async()=>{throw Error('simulated failure');},onProgress:s=>{checkpoint=s;}});
+ const r=await run([record],refs,{checkpoint,retryFailed:true,research:async()=>result([row('Google Books'),row('Open Library')])});
+ assert.equal(r.summary.failed,0);
+ assert.equal(r.benchmark.fields.publisher.correct,1);
+ assert.equal(r.predictions.length,1);
+});
