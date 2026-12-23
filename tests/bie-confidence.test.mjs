@@ -5,8 +5,8 @@ const base={field:'publisher',value:'Example Press',identityCompatible:true,isbn
 test('compatible edition agreement is a strong candidate, never auto-approved',()=>{
  const r=assessField(base);assert.equal(r.score,60);assert.equal(r.state,'strong-candidate');assert.equal(r.automaticApproval,false);
 });
-test('conflicts override all positive evidence',()=>{
- const r=assessField({...base,physicalVerified:true,conflicts:['wrong edition']});assert.equal(r.state,'blocked');assert.equal(r.score,0);
+test('conflicts are reported without overriding evidence score',()=>{
+ const r=assessField({...base,physicalVerified:true,conflicts:['wrong edition']});assert.equal(r.state,'physical-evidence');assert.equal(r.score,100);assert.ok(r.reasons.includes('Conflict reported to Core'));
 });
 test('invalid ISBN is blocked even with physical evidence',()=>{
  assert.equal(assessField({...base,field:'isbn',value:'9780306406158',physicalVerified:true}).state,'blocked');
@@ -23,7 +23,7 @@ test('missing identity limits confidence',()=>{
 test('missing values remain insufficient',()=>{
  assert.equal(assessField({...base,value:''}).score,0);
 });
-test('identity conflicts block agreement confidence',()=>{
+test('identity conflicts are reported to Core',()=>{
  const r=assessAgreements({agreements:[{field:'publisher',value:'Example Press',sourceFamilies:base.sourceFamilies}],identityConflicts:[{title:'Other'}]});
- assert.equal(r[0].state,'blocked');
+ assert.equal(r[0].state,'strong-candidate');assert.ok(r[0].reasons.includes('Conflict reported to Core'));
 });
