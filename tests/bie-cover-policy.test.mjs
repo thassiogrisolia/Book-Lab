@@ -1,0 +1,14 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {decideCover} from '../bie-core.mjs';
+const physical={image:'photo',qualityVerified:true,associationVerified:true,fidelityVerified:true};
+const digital={image:'digital',qualityVerified:true,equivalenceVerified:true,conflict:false,ambiguous:false,artworkId:'a'};
+test('verified digital artwork is preferred',()=>assert.equal(decideCover({physical,digital:[digital]}).state,'select-digital'));
+test('ISBN alone does not prove equivalence',()=>assert.equal(decideCover({physical,digital:[{...digital,equivalenceVerified:false,exactISBN:true}]}).state,'select-physical'));
+test('conflicting or ambiguous digital candidates fall back',()=>{for(const patch of [{conflict:true},{ambiguous:true}])assert.equal(decideCover({physical,digital:[{...digital,...patch}]}).state,'select-physical');});
+test('different verified artwork groups are ambiguous',()=>assert.equal(decideCover({physical,digital:[digital,{...digital,artworkId:'b'}]}).state,'select-physical'));
+test('same artwork prefers higher resolution',()=>assert.equal(decideCover({digital:[{...digital,pixelCount:10},{...digital,image:'larger',pixelCount:20}]}).representation.image,'larger'));
+test('no digital source still permits physical cover',()=>assert.equal(decideCover({physical}).state,'select-physical'));
+test('unverified physical association or fidelity requires another photo',()=>{for(const patch of [{associationVerified:false},{fidelityVerified:false}])assert.equal(decideCover({physical:{...physical,...patch}}).state,'request-photo');});
+test('approved cover is preserved',()=>assert.equal(decideCover({current:{approved:true},physical,digital:[digital]}).state,'preserve'));
+test('selection does not grant persistence authority',()=>assert.equal(decideCover({physical}).writeAllowed,false));
