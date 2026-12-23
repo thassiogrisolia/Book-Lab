@@ -49,3 +49,32 @@ export function orderCorners(points){
  if(ordered.some((p,i)=>cross(p,ordered[(i+1)%4],ordered[(i+2)%4])<=0))return null;
  return ordered;
 }
+
+import {differenceHash,hashSimilarity} from './covers.js';
+// Analysis-only exposure correction; never modifies the archival image.
+export function normalizeExposure(rgba){
+ if(!rgba||!rgba.length||rgba.length%4||Array.from(rgba).some(v=>!Number.isFinite(v)||v<0||v>255))throw Error('Invalid RGBA samples');
+ const histogram=new Uint32Array(256);let count=0;
+ for(let i=0;i<rgba.length;i+=4){if(rgba[i+3]===0)continue;histogram[Math.round(.299*rgba[i]+.587*rgba[i+1]+.114*rgba[i+2])]++;count++;}
+ const out=new Uint8ClampedArray(rgba);
+ if(!count)return {pixels:out,gain:1};
+ let cumulative=0,median=0;
+ for(;median<256;median++){cumulative+=histogram[median];if(cumulative>=count/2)break;}
+ const gain=Math.max(.85,Math.min(1.15,128/Math.max(1,median)));
+ for(let i=0;i<out.length;i+=4)for(let c=0;c<3;c++)out[i+c]=rgba[i+c]*gain;
+ return {pixels:out,gain};
+}
+export function coverFeatures(canvas){
+ if(!canvas?.width||!canvas?.height)throw Error('Invalid cover canvas');
+ const small=document.createElement('canvas');small.width=9;small.height=8;
+ const ctx=small.getContext('2d',{willReadFrequently:true});
+ ctx.drawImage(canvas,0,0,9,8);
+ const rgba=ctx.getImageData(0,0,9,8).data;
+ const gray=Array.from({length:72},(_,i)=>.299*rgba[i*4]+.587*rgba[i*4+1]+.114*rgba[i*4+2]);
+ return {hash:differenceHash(gray),aspectRatio:canvas.width/canvas.height,meanRGB:[0,1,2].map(c=>Array.from({length:72},(_,i)=>rgba[i*4+c]).reduce((a,b)=>a+b,0)/72)};
+}
+export function compareCoverFeatures(a,b){
+ const similarity=hashSimilarity(a?.hash,b?.hash);
+ if(similarity===null||![a?.aspectRatio,b?.aspectRatio].every(x=>Number.isFinite(x)&&x>0)||![a?.meanRGB,b?.meanRGB].every(x=>Array.isArray(x)&&x.length===3&&x.every(v=>Number.isFinite(v)&&v>=0&&v<=255)))return null;
+ return {structuralSimilarity:similarity,aspectSimilarity:Math.min(a.aspectRatio,b.aspectRatio)/Math.max(a.aspectRatio,b.aspectRatio),colorDistance:Math.hypot(...a.meanRGB.map((v,i)=>v-b.meanRGB[i]))/(255*Math.sqrt(3)),equivalenceVerified:false};
+}
