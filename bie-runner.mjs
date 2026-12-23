@@ -13,7 +13,7 @@ export async function run(inputs,references,{research=researchExpanded,mode='ful
  if(!Array.isArray(inputs)||!Array.isArray(references))throw Error('Expected arrays');
  const ids=new Set();
  for(const x of inputs){if(!x.id||ids.has(x.id))throw Error('Duplicate or missing input ID');ids.add(x.id);}
- const fingerprint=digest({version:5,corePolicy:CORE_POLICY,confidencePolicy:CONFIDENCE_POLICY,mode,inputs,references});
+ const fingerprint=digest({version:6,corePolicy:CORE_POLICY,confidencePolicy:CONFIDENCE_POLICY,mode,inputs,references});
  if(checkpoint&&checkpoint.fingerprint!==fingerprint)throw Error('Checkpoint does not match inputs, gold or mode');
  const predictions=checkpoint?.predictions?.slice()||[],details=checkpoint?.details?.slice()||[];
  const completed=new Set(predictions.map(p=>p.id));
@@ -36,21 +36,22 @@ export async function run(inputs,references,{research=researchExpanded,mode='ful
    const assessed=crossValidateBibliography(record,result);
    const fields={};
    const confidence=assessAgreements(assessed);
-   const decisions=assessed.agreements.map(a=>decideBenchmarkAgreement(a,confidence.find(c=>c.field===a.field),assessed));
-   const accepted=new Set(decisions.filter(c=>c.state==='propose').map(c=>c.field));
+   const agreements=[...assessed.agreements,...(assessed.workAgreements||[])];
+   const decisions=agreements.map(a=>decideBenchmarkAgreement(a,confidence.find(c=>c.field===a.field&&c.level===(a.level||'edition')),assessed));
+   const accepted=new Set(decisions.filter(c=>c.state==='propose').map(c=>c.level+':'+c.field));
    // Only edition-compatible, cross-source agreements are accepted.
-   for(const a of assessed.agreements){
+   for(const a of agreements){
     const k={pages:'pages',title:'title',publisher:'publisher',language:'language'}[a.field];
-    if(k&&accepted.has(a.field))fields[k]=a.value;
+    if(k&&accepted.has((a.level||'edition')+':'+a.field))fields[k]=a.value;
    }
    // Input ISBN is confirmation, not a discovered identifier.
-   const confirmedInputISBN=accepted.has('title')?canonicalISBN(record.isbn):null;
+   const confirmedInputISBN=accepted.has('edition:title')?canonicalISBN(record.isbn):null;
    predictions.push({id:input.id,fields});
    details.push({id:input.id,ms:Date.now()-start,assessment:assessed,confidence,decisions,confirmedInputISBN});
   }catch(e){predictions.push({id:input.id,fields:{}});details.push({id:input.id,error:e.name,ms:Date.now()-start});}
   await onProgress({fingerprint,predictions:predictions.slice(),details:details.slice(),completed:predictions.length,total:inputs.length});
  }
- return {fingerprint,mode,corePolicy:CORE_POLICY,confidencePolicy:CONFIDENCE_POLICY,diagnostic,summary:{processed:details.length,failed:details.filter(d=>d.error).length,withSourceErrors:details.filter(d=>d.assessment?.errors?.length).length,blockedFields:details.reduce((n,d)=>n+(d.confidence||[]).filter(c=>c.state==='blocked').length,0)},timestamp:new Date().toISOString(),predictions,details,benchmark:evaluateBenchmark(references,predictions)};
+ return {fingerprint,mode,corePolicy:CORE_POLICY,confidencePolicy:CONFIDENCE_POLICY,diagnostic,summary:{processed:details.length,failed:details.filter(d=>d.error).length,withSourceErrors:details.filter(d=>d.assessment?.errors?.length).length,blockedFields:details.reduce((n,d)=>n+(d.decisions||[]).filter(c=>c.state==='review-conflict').length,0)},timestamp:new Date().toISOString(),predictions,details,benchmark:evaluateBenchmark(references,predictions)};
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(resolve(process.argv[1])).href){
  const [inputPath,goldPath,outputPath,mode='full']=process.argv.slice(2);
