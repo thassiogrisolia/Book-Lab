@@ -1,5 +1,5 @@
 import {canonicalISBN} from './bie-benchmark.mjs';
-export const CONFIDENCE_POLICY='1.0';
+export const CONFIDENCE_POLICY='1.1';
 export function assessField({field,value,physicalVerified=false,identityCompatible=false,isbnCompatible=false,sourceFamilies=[],conflicts=[],level='edition'}={}){
  if(!['work','edition','printing','exemplar'].includes(level))throw Error('Invalid bibliographic level');
  if(!Array.isArray(sourceFamilies)||!Array.isArray(conflicts))throw Error('Invalid evidence arrays');
@@ -7,7 +7,7 @@ export function assessField({field,value,physicalVerified=false,identityCompatib
  const reasons=[];
  if(value==null||String(value).trim()==='')return {field,level,score:0,state:'insufficient',reasons:['Missing value'],automaticApproval:false};
  if(/^isbn(?:[-_]?1[03])?$/i.test(field)&&!canonicalISBN(value))reasons.push('Invalid ISBN checksum or format');
- if(conflicts.length)reasons.push('Unresolved bibliographic conflict');
+ // Conflict arbitration belongs to Core, not the evidence score.
  if(reasons.length)return {field,level,score:0,state:'blocked',reasons,automaticApproval:false};
  let score=0;
  if(physicalVerified){score+=40;reasons.push('Physical evidence verified by reviewer');}
@@ -17,12 +17,13 @@ export function assessField({field,value,physicalVerified=false,identityCompatib
  if(families.length>=2){score+=10;reasons.push('Multiple known source families');}
  if(!physicalVerified&&['printing','exemplar'].includes(level)){score=Math.min(score,30);reasons.push('Physical evidence required for this level');}
  if(!identityCompatible&&!physicalVerified){score=Math.min(score,30);reasons.push('Identity not established');}
+ if(conflicts.length)reasons.push('Conflict reported to Core');
  const state=physicalVerified?'physical-evidence':score>=60?'strong-candidate':score>=40?'candidate':'insufficient';
  return {field,level,score,state,reasons,sourceFamilies:families,automaticApproval:false};
 }
 export function assessAgreements(assessment){
  return (assessment.agreements||[]).map(a=>assessField({
-  field:a.field,value:a.value,level:'edition',identityCompatible:true,isbnCompatible:true,
+  field:a.field,value:a.value,level:a.level||'edition',identityCompatible:true,isbnCompatible:(a.level||'edition')==='edition',
   sourceFamilies:a.sourceFamilies||[],
   conflicts:[...(assessment.conflicts||[]).filter(c=>c.field===a.field),...(assessment.identityConflicts||[])]
  }));
