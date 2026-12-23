@@ -1,0 +1,13 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {prepareCoverUpdate,benchmarkCovers} from '../cover-workflow.js';
+const physical={bookId:'a',image:'photo',qualityVerified:true,associationVerified:true,fidelityVerified:true};
+const candidate={image:'digital',artworkId:'art-a',qualityVerified:true,equivalenceVerified:true,equivalenceEvidence:{verified:true,artworkId:'art-a'},conflict:false,ambiguous:false};
+const input={book:{id:'a'},physical,candidates:[candidate]};
+test('verified digital candidate prepares a patch without writing',()=>{const r=prepareCoverUpdate(input);assert.equal(r.patch.origin,'digital-equivalent');assert.equal(r.writeAllowed,false);});
+test('unverified equivalence falls back to physical',()=>assert.equal(prepareCoverUpdate({...input,candidates:[{...candidate,equivalenceEvidence:null}]}).patch.origin,'physical-treated'));
+test('wrong physical association is rejected',()=>assert.equal(prepareCoverUpdate({...input,candidates:[],physical:{...physical,bookId:'b'}}).decision.state,'request-photo'));
+test('confirmed cover is preserved',()=>assert.equal(prepareCoverUpdate({...input,book:{id:'a',media:{coverStatus:'confirmed'}}}).patch,null));
+test('different artwork evidence cannot validate a candidate',()=>assert.equal(prepareCoverUpdate({...input,candidates:[{...candidate,artworkId:'art-b'}]}).decision.state,'select-physical'));
+test('benchmark counts unsafe digital selection',()=>{const r=benchmarkCovers([{id:'case',input,expected:{state:'select-digital',artworkId:'other'}}]);assert.equal(r.unsafeDigital,1);assert.equal(r.correct,0);});
+test('benchmark handles empty cohort without invented accuracy',()=>assert.equal(benchmarkCovers([]).accuracy,null));
