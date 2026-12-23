@@ -13,7 +13,7 @@ export async function run(inputs,references,{research=researchExpanded,mode='ful
  if(!Array.isArray(inputs)||!Array.isArray(references))throw Error('Expected arrays');
  const ids=new Set();
  for(const x of inputs){if(!x.id||ids.has(x.id))throw Error('Duplicate or missing input ID');ids.add(x.id);}
- const fingerprint=digest({version:4,corePolicy:CORE_POLICY,confidencePolicy:CONFIDENCE_POLICY,mode,inputs,references});
+ const fingerprint=digest({version:5,corePolicy:CORE_POLICY,confidencePolicy:CONFIDENCE_POLICY,mode,inputs,references});
  if(checkpoint&&checkpoint.fingerprint!==fingerprint)throw Error('Checkpoint does not match inputs, gold or mode');
  const predictions=checkpoint?.predictions?.slice()||[],details=checkpoint?.details?.slice()||[];
  const completed=new Set(predictions.map(p=>p.id));
@@ -43,9 +43,10 @@ export async function run(inputs,references,{research=researchExpanded,mode='ful
     const k={pages:'pages',title:'title',publisher:'publisher',language:'language'}[a.field];
     if(k&&accepted.has(a.field))fields[k]=a.value;
    }
-   if(accepted.has('title')&&canonicalISBN(record.isbn))fields.isbn=canonicalISBN(record.isbn);
+   // Input ISBN is confirmation, not a discovered identifier.
+   const confirmedInputISBN=accepted.has('title')?canonicalISBN(record.isbn):null;
    predictions.push({id:input.id,fields});
-   details.push({id:input.id,ms:Date.now()-start,assessment:assessed,confidence,decisions});
+   details.push({id:input.id,ms:Date.now()-start,assessment:assessed,confidence,decisions,confirmedInputISBN});
   }catch(e){predictions.push({id:input.id,fields:{}});details.push({id:input.id,error:e.name,ms:Date.now()-start});}
   await onProgress({fingerprint,predictions:predictions.slice(),details:details.slice(),completed:predictions.length,total:inputs.length});
  }
