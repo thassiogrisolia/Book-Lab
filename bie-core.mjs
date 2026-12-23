@@ -25,3 +25,19 @@ export function decideBenchmarkAgreement(agreement,confidence,assessment){
  ];
  return decideField({field:agreement.field,level,candidate:agreement.value,confidence,conflicts});
 }
+
+/** Select a representation, not a bibliographic approval. No persistence here. */
+export function decideCover({current,physical,digital=[]}={}){
+ if(!Array.isArray(digital))throw Error('Invalid cover candidates');
+ const result=(state,representation,reason)=>({state,representation,reason,writeAllowed:false,automaticApproval:false});
+ if(current?.approved===true)return result('preserve',current,'Existing approved cover');
+ const usable=x=>typeof x?.image==='string'&&x.image.trim().length>0&&x.qualityVerified===true;
+ const eligible=digital.filter(x=>usable(x)&&x.equivalenceVerified===true&&x.conflict===false&&x.ambiguous===false&&typeof x.artworkId==='string'&&x.artworkId.trim());
+ const artworks=new Set(eligible.map(x=>x.artworkId));
+ if(artworks.size===1){
+  const best=[...eligible].sort((a,b)=>(Number(b.pixelCount)||0)-(Number(a.pixelCount)||0))[0];
+  return result('select-digital',best,'Verified equivalent artwork');
+ }
+ if(usable(physical)&&physical.associationVerified===true&&physical.fidelityVerified===true)return result('select-physical',physical,'Faithful physical cover; digital equivalence not established');
+ return result('request-photo',null,'No reliable representation available');
+}
