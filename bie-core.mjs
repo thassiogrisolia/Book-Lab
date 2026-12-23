@@ -1,12 +1,12 @@
-export const CORE_POLICY='2.0-draft';
-const levels=new Set(['work','edition','printing','exemplar']);
+export const CORE_POLICY='2.1-draft';
+const levels=new Set(['work','expression','edition','printing','exemplar']);
 export function decideField({field,level,current,candidate,confidence,conflicts=[]}={}){
  if(!levels.has(level)||typeof field!=='string'||!field.trim()||!Array.isArray(conflicts))throw Error('Invalid decision input');
  const result=(state,reason)=>({field,level,state,reason,writeAllowed:false,automaticApproval:false});
  if(current?.approved===true)return result('preserve','Approved catalogue value requires explicit human revision');
  if(candidate==null||String(candidate).trim()==='')return result('insufficient','Missing candidate');
  // Unknown scope is conservative. A conflict at a parent level affects descendants.
- const order=['work','edition','printing','exemplar'];
+ const order=['work','expression','edition','printing','exemplar'];
  const relevant=conflicts.some(c=>{
   if(!c||!levels.has(c.level))return true;
   if(c.field&&c.field!==field)return false;
@@ -18,10 +18,10 @@ export function decideField({field,level,current,candidate,confidence,conflicts=
 }
 export function decideBenchmarkAgreement(agreement,confidence,assessment){
  // Edition agreements are not proof of a printing or individual copy.
- const level='edition';
+ const level=agreement.level||'edition';
  const conflicts=[
- ...(assessment.conflicts||[]).map(c=>({level,field:c.field})),
- ...(assessment.identityConflicts||[]).map(()=>({level}))
+ ...(assessment.conflicts||[]).map(c=>({level:'edition',field:c.field})),
+ ...(assessment.identityConflicts||[]).map(()=>({level:'edition'}))
  ];
  return decideField({field:agreement.field,level,candidate:agreement.value,confidence,conflicts});
 }
