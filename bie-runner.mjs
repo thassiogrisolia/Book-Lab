@@ -5,6 +5,7 @@ import {researchExpanded,crossValidateBibliography} from './bibliography.js';
 import {evaluateBenchmark,canonicalISBN} from './bie-benchmark.mjs';
 import {assessAgreements,CONFIDENCE_POLICY} from './bie-confidence.mjs';
 import {diagnose} from './bie-diagnostic.mjs';
+import {decideBenchmarkAgreement,CORE_POLICY} from './bie-core.mjs';
 import {createHash} from 'node:crypto';
 const digest=v=>createHash('sha256').update(JSON.stringify(v)).digest('hex');
 export async function run(inputs,references,{research=researchExpanded,mode='full',checkpoint=null,diagnostic=null,retryFailed=false,onProgress=async()=>{}}={}){
@@ -12,7 +13,7 @@ export async function run(inputs,references,{research=researchExpanded,mode='ful
  if(!Array.isArray(inputs)||!Array.isArray(references))throw Error('Expected arrays');
  const ids=new Set();
  for(const x of inputs){if(!x.id||ids.has(x.id))throw Error('Duplicate or missing input ID');ids.add(x.id);}
- const fingerprint=digest({version:3,confidencePolicy:CONFIDENCE_POLICY,mode,inputs,references});
+ const fingerprint=digest({version:4,corePolicy:CORE_POLICY,confidencePolicy:CONFIDENCE_POLICY,mode,inputs,references});
  if(checkpoint&&checkpoint.fingerprint!==fingerprint)throw Error('Checkpoint does not match inputs, gold or mode');
  const predictions=checkpoint?.predictions?.slice()||[],details=checkpoint?.details?.slice()||[];
  const completed=new Set(predictions.map(p=>p.id));
@@ -35,7 +36,8 @@ export async function run(inputs,references,{research=researchExpanded,mode='ful
    const assessed=crossValidateBibliography(record,result);
    const fields={};
    const confidence=assessAgreements(assessed);
-   const accepted=new Set(confidence.filter(c=>c.state==='strong-candidate').map(c=>c.field));
+   const decisions=assessed.agreements.map(a=>decideBenchmarkAgreement(a,confidence.find(c=>c.field===a.field),assessed));
+   const accepted=new Set(decisions.filter(c=>c.state==='propose').map(c=>c.field));
    // Only edition-compatible, cross-source agreements are accepted.
    for(const a of assessed.agreements){
     const k={pages:'pages',title:'title',publisher:'publisher',language:'language'}[a.field];
@@ -43,11 +45,11 @@ export async function run(inputs,references,{research=researchExpanded,mode='ful
    }
    if(accepted.has('title')&&canonicalISBN(record.isbn))fields.isbn=canonicalISBN(record.isbn);
    predictions.push({id:input.id,fields});
-   details.push({id:input.id,ms:Date.now()-start,assessment:assessed,confidence});
+   details.push({id:input.id,ms:Date.now()-start,assessment:assessed,confidence,decisions});
   }catch(e){predictions.push({id:input.id,fields:{}});details.push({id:input.id,error:e.name,ms:Date.now()-start});}
   await onProgress({fingerprint,predictions:predictions.slice(),details:details.slice(),completed:predictions.length,total:inputs.length});
  }
- return {fingerprint,mode,confidencePolicy:CONFIDENCE_POLICY,diagnostic,summary:{processed:details.length,failed:details.filter(d=>d.error).length,withSourceErrors:details.filter(d=>d.assessment?.errors?.length).length,blockedFields:details.reduce((n,d)=>n+(d.confidence||[]).filter(c=>c.state==='blocked').length,0)},timestamp:new Date().toISOString(),predictions,details,benchmark:evaluateBenchmark(references,predictions)};
+ return {fingerprint,mode,corePolicy:CORE_POLICY,confidencePolicy:CONFIDENCE_POLICY,diagnostic,summary:{processed:details.length,failed:details.filter(d=>d.error).length,withSourceErrors:details.filter(d=>d.assessment?.errors?.length).length,blockedFields:details.reduce((n,d)=>n+(d.confidence||[]).filter(c=>c.state==='blocked').length,0)},timestamp:new Date().toISOString(),predictions,details,benchmark:evaluateBenchmark(references,predictions)};
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(resolve(process.argv[1])).href){
  const [inputPath,goldPath,outputPath,mode='full']=process.argv.slice(2);
