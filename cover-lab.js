@@ -116,6 +116,14 @@ export function startLab(){
 // Local proposal only. Fit four long edges across the central scanlines.
 // A missing edge, clipped corner or competing frame requires manual input.
 export function detectCoverCorners(frame,diagnostic={}){
+ const corners=detectInitial(frame,diagnostic);
+ if(!corners)return null;
+ const result=checkLateralEdges(frame,corners);
+ if(result!==corners)diagnostic.method='Lateral ampliada';
+ return result;
+}
+
+function detectInitial(frame,diagnostic){
  const {width:w,height:h,data}=frame;
  if(!Number.isInteger(w)||!Number.isInteger(h)||Math.min(w,h)<96||data?.length!==w*h*4)return null;
  const initial=initialCorners(frame);
@@ -409,17 +417,38 @@ export async function runBatch(input,env=globalThis){
 
 // Check whether both side boundaries continue above a proposed title cut.
 // Expand only when a continuous outer seam joins the extended sides.
-export function checkUpperEdge({width:w,height:h,data},q){
+// Inspect both ends of a sideways cover without rotating the image buffer.
+export function checkLateralEdges(frame,corners){
+ const {width,height,data}=frame;
+ const [a,b,c,d]=corners;
+ if(b.x-a.x+c.x-d.x<1.1*(d.y-a.y+c.y-b.y))return corners;
+ let result=corners;
+ for(const right of [true,false]){
+  const local=orderCorners(result.map(({x,y})=>({x:y,y:right?width-1-x:x})));
+  if(!local)continue;
+  const offset=(u,v)=>4*(u*width+(right?width-1-v:v));
+  const extended=checkUpperEdge({width:height,height:width,data},local,offset);
+  if(!extended||extended===local)continue;
+  const dx=local[0].y-extended[0].y,dy=local[1].y-extended[1].y;
+  const span=local[1].x-local[0].x;
+  if(Math.min(dx,dy)<span*.035||Math.max(dx,dy)>span*.30)continue;
+  const updated=orderCorners(extended.map(({x,y})=>({x:right?width-1-y:y,y:x})));
+  if(updated)result=updated;
+ }
+ return result;
+}
+
+export function checkUpperEdge({width:w,height:h,data},q,offsetAt=null){
  const [a,b,c,d]=q;
  const height=Math.min(d.y-a.y,c.y-b.y);
  const step=Math.max(1,Math.round(height/300));
- const limit=Math.min(height*.16,a.y-3*step,b.y-3*step);
+ const limit=Math.min(height*(offsetAt ? .24 : .16),a.y-3*step,b.y-3*step);
  if(limit<6*step)return q;
  const extend=(p,r,y)=>({x:p.x+y*(p.x-r.x)/(r.y-p.y),y:p.y-y});
  function edge(x,y,dx,dy){
   const x1=Math.round(x-dx),x2=Math.round(x+dx),y1=Math.round(y-dy),y2=Math.round(y+dy);
   if(x1<0||y1<0||x2>=w||y2>=h)return 0;
-  const i=4*(y1*w+x1),j=4*(y2*w+x2);
+  const i=offsetAt?offsetAt(x1,y1):4*(y1*w+x1),j=offsetAt?offsetAt(x2,y2):4*(y2*w+x2);
   return Math.max(Math.abs(data[i]-data[j]),Math.abs(data[i+1]-data[j+1]),Math.abs(data[i+2]-data[j+2]));
  }
  function continuation(p,r){
@@ -446,7 +475,7 @@ export function checkUpperEdge({width:w,height:h,data},q){
     const value=edge(l.x+(r.x-l.x)*t,l.y+(r.y-l.y)*t,0,2*step);
     if(value>=24){hits++;score+=Math.min(80,value);}
    }
-   if(hits<25)continue;
+   if(hits<(offsetAt?28:25))continue;
    score=score/3120+.45*(i+j)/(left+right);
    if(score>best){best=score;out=[l,r,c,d];}
   }
