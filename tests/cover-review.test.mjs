@@ -63,3 +63,5 @@ test('últimas 19 são ordenadas por data e desfazer tem escopo fixo, preserva d
  assert.throws(()=>undoRecentCover({...picked[0].book,media:{...picked[0].book.media,digitalCover:{...picked[0].book.media.digitalCover,selectedAt:'2026-12-28T00:00:00Z'}}},picked[0]));
  assert.throws(()=>planCoverUndos(all,[picked[0],picked[0]]));
 });
+
+test('títulos japoneses idênticos não são tratados como divergentes',()=>{const b=book('jp');b.work.title='才能は創造できる';assert.equal(reviewMismatch(b,{...candidate(),title:'才能は創造できる'}),'');assert.ok(reviewMismatch(b,{...candidate(),title:'別の本'}));});

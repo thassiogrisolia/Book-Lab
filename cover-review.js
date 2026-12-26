@@ -31,7 +31,7 @@ export function reviewQueue(books,hasCover,{query='',confidence='',isbnOnly=fals
 export function reviewMismatch(book,row){
   if(!String(row?.title||'').trim())return 'Título da sugestão não identificado';
   const scored=scoreCover(book,row);
-  if(scored.titleSimilarity<.85)return 'Título incompatível com a ficha';
+  if(norm(book?.work?.title||book?.titulo)!==norm(row.title)&&scored.titleSimilarity<.85)return 'Título incompatível com a ficha';
   if(scored.evidence.includes('Volume divergente'))return 'Volume incompatível com a ficha';
   return '';
 }
@@ -57,7 +57,7 @@ export function recentCoverSelections(books,limit=19){
    const d=book?.media?.digitalCover;
    if(book?.workflow?.trashedAt||book?.media?.cleanCoverData||d?.mode!=='manual'||!coverURL(d.url)||!Number.isFinite(Date.parse(d.selectedAt)))return [];
    const row=reviewCandidates(book).find(c=>c.url===coverURL(d.url))||{...d,title:d.title,isbns:d.isbns};
-   return [{id:id(book),book,selectedAt:d.selectedAt,url:coverURL(d.url),candidateTitle:d.title||row.title||'',mismatch:reviewMismatch(book,row),reviewOrigin:d.reviewOrigin||''}];
+   return [{id:id(book),book,selectedAt:d.selectedAt,url:coverURL(d.url),candidateTitle:d.title||row.title||'',mismatch:reviewMismatch(book,{...row,title:d.title||row.title}),reviewOrigin:d.reviewOrigin||''}];
  }).sort((a,b)=>Date.parse(b.selectedAt)-Date.parse(a.selectedAt)||a.id.localeCompare(b.id)).slice(0,Math.max(0,limit));
 }
 export function undoRecentCover(book,selection,now=new Date().toISOString()){
