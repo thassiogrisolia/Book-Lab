@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {buildLibraryRoom,planSpineHall,spineQuantity,spineShape,spineTone} from '../shelves.js';
+import {buildLibraryRoom,planSpineHall,planAuthorGallery,spineQuantity,spineShape,spineTone} from '../shelves.js';
 
 const make=(id,author='Autor',series='Série',volume='1',quantity=1)=>({id,work:{title:'Livro '+id,authors:[author],collection:series,volume},ownership:{quantity},edition:{dimensions:{heightCm:24,thicknessCm:2}}});
 
@@ -37,4 +37,27 @@ test('Representação visual não altera dados e usa estimativas estáveis',()=>
   assert.ok(spineShape(book).width>0);
   assert.equal(spineTone('Série'),spineTone('Série'));
   assert.equal(JSON.stringify(book),original);
+});
+
+
+test('Galeria estreita: todo autor permanece numa única estante, mesmo com vários vãos',()=>{
+  const books=Array.from({length:338},(_,i)=>make('g'+i,i<75?'Autor Longo':'Autor '+Math.floor((i-75)/8),'Série '+Math.floor(i/7),String(i%7+1),i===4?2:1));
+  const gallery=planAuthorGallery(buildLibraryRoom(books,books,[],'curated'));
+  assert.equal(gallery.total,339);
+  const placed=new Map();
+  for(const [i,c] of gallery.cabinets.entries())for(const name of c.authors){
+    assert.ok(!placed.has(name));placed.set(name,i);
+  }
+  assert.equal(gallery.cabinets.flatMap(c=>c.items).length,339);
+  assert.ok(gallery.cabinets.every(c=>c.bays.every(b=>b.length<=4&&b.every(r=>r.length<=9))));
+  assert.equal(gallery.cabinets.find(c=>c.authors.includes('Autor Longo')).bays.length,3);
+});
+test('Galeria conserva lacunas e reúne diferenças de pontuação na autoria',()=>{
+  const books=[make('1','J. R. R. Tolkien','Coleção','1'),make('2','J.R.R. Tolkien','Coleção','2'),make('3','Outro','Outra','1')];
+  const rows=buildLibraryRoom(books,books,[{collection:'Outra',not_recorded_in_inventory:['2']}],'curated',true);
+  const gallery=planAuthorGallery(rows);
+  const related=gallery.cabinets.flatMap(c=>c.items).filter(x=>x.book?.id==='1'||x.book?.id==='2');
+  assert.equal(related[0].room,related[1].room);
+  assert.equal(gallery.total,3);
+  assert.equal(gallery.cabinets.flatMap(c=>c.items).filter(x=>x.type==='gap').length,1);
 });

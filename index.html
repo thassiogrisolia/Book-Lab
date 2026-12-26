@@ -8,7 +8,7 @@
   <meta name="description" content="Book Lab — catálogo privado da sua biblioteca pessoal.">
   <title>Book Lab</title>
   <link rel="icon" type="image/svg+xml" href="favicon.svg">
-  <link rel="stylesheet" href="style.css?v=0.7.1">
+  <link rel="stylesheet" href="style.css?v=0.7.2">
 </head>
 <body>
   <a class="skip-link" href="#main-content" hidden>Pular para o catálogo</a>
@@ -23,7 +23,7 @@
       <p id="auth-status" class="auth-status">Verificando autenticação Google.</p>
       <p id="auth-error" class="auth-error" role="alert" hidden></p>
     </div>
-    <p class="auth-footer">Book Lab · v0.7.1 · Desenvolvido por thassio grisólia</p>
+    <p class="auth-footer">Book Lab · v0.7.2 · Desenvolvido por thassio grisólia</p>
   </section>
   <div id="app" class="app-shell" hidden>
     <header class="masthead">
@@ -33,7 +33,7 @@
           <div class="brand-separator" aria-hidden="true"></div>
           <a class="brand" href="./" aria-label="Book Lab, início">
             <img src="favicon.svg" alt="" width="46" height="46">
-            <span class="brand-wordmark">Book <strong>Lab</strong><small style="display:block;font:600 10px/1.15 system-ui;letter-spacing:.06em;color:var(--muted)">v0.7.1</small></span>
+            <span class="brand-wordmark">Book <strong>Lab</strong><small style="display:block;font:600 10px/1.15 system-ui;letter-spacing:.06em;color:var(--muted)">v0.7.2</small></span>
           </a>
         </div>
         <div class="header-actions" aria-label="Ferramentas do acervo">
@@ -134,7 +134,6 @@
         </section>
         <section id="view-room" class="view-panel room-panel" role="tabpanel" aria-labelledby="tab-room" hidden>
           <div class="room-controls">
-            <label for="room-grouping">Agrupar por<select id="room-grouping"><option value="curated" selected>Autor e universo / coleção</option><option value="collection">Coleção / série</option><option value="universe">Universo</option><option value="author">Autor</option><option value="location">Localização física</option></select></label>
             <label class="room-choice" for="room-collection">Localizar estante<select id="room-collection" aria-describedby="room-summary"></select></label>
             <div class="room-display-actions">
               <label class="room-toggle"><input id="room-gaps" type="checkbox" checked> Mostrar lacunas</label>
@@ -142,8 +141,15 @@
               <button id="room-perspective" type="button" class="button button-outline" aria-pressed="true">Modo 3D</button>
             </div>
           </div>
-          <div class="room-hall-summary"><p id="room-summary" aria-live="polite"></p></div>
-          <div id="room-scene" class="room-scene arcane-hall" data-perspective="true" aria-label="Salão contínuo de estantes virtuais"></div>
+          <div class="room-hall-summary"><button id="room-walk-back" type="button" class="button button-quiet" aria-label="Caminhar à esquerda">‹</button><p id="room-summary" aria-live="polite"></p><button id="room-walk-forward" type="button" class="button button-quiet" aria-label="Caminhar à direita">›</button></div>
+          <div class="gallery-layout">
+            <div id="room-scene" class="room-scene arcane-hall arcane-gallery" data-perspective="true" tabindex="0" aria-label="Salão contínuo de estantes virtuais; deslize horizontalmente para explorar"></div>
+            <aside id="room-detail" class="gallery-inspector" aria-labelledby="room-detail-title" hidden>
+              <header class="gallery-inspector-header"><h2 id="room-detail-title">Livro</h2><button id="room-detail-close" type="button" class="icon-button" aria-label="Devolver livro">×</button></header>
+              <div id="room-detail-content" class="gallery-inspector-content"></div>
+              <footer class="gallery-inspector-footer"><button id="room-detail-edit" type="button" class="button button-primary">Abrir ficha completa</button></footer>
+            </aside>
+          </div>
           <p id="room-note" class="room-note">Lombadas ilustrativas. Selecione um exemplar para ver a capa disponível e os dados registrados.</p>
         </section>
         <section id="view-trash" class="view-panel" role="tabpanel" aria-labelledby="tab-trash" hidden>
@@ -158,16 +164,11 @@
     </main>
 
     <footer class="site-footer">
-      <span>Book Lab · v0.7.1</span>
+      <span>Book Lab · v0.7.2</span>
       <span>Desenvolvido por thassio grisólia</span>
     </footer>
   </div>
 
-  <dialog id="room-detail" class="book-dialog spine-detail-dialog" aria-labelledby="room-detail-title">
-    <header class="dialog-header"><div><span class="dialog-eyebrow">Exemplar da biblioteca</span><h2 id="room-detail-title">Livro</h2></div><button id="room-detail-close" type="button" class="icon-button" aria-label="Fechar livro">×</button></header>
-    <div id="room-detail-content" class="spine-detail-content"></div>
-    <footer class="dialog-footer"><button id="room-detail-edit" type="button" class="button button-primary">Abrir ficha completa</button></footer>
-  </dialog>
   <dialog id="book-dialog" aria-labelledby="dialog-title" class="book-dialog">
     <form id="book-form" class="detail-form" autocomplete="off" novalidate>
       <header class="dialog-header">
@@ -186,6 +187,6 @@
   </dialog>
   <dialog id="history-dialog" class="book-dialog history-dialog" aria-labelledby="history-title"><header class="dialog-header"><div><span class="dialog-eyebrow">Arquivo histórico privado</span><h2 id="history-title">Conciliar a planilha de 2010</h2></div><button id="btn-history-close" type="button" class="icon-button" aria-label="Fechar">×</button></header><div class="book-editor"><p class="field-help">Confira cada sugestão. A planilha original não é alterada; registros sem correspondência vão para o arquivo histórico, nunca para o inventário físico. A importação não modifica empréstimos, capas ou quantidades.</p><div id="history-results"></div></div></dialog>
   <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
-  <script type="module" src="app.js?v=0.7.1"></script>
+  <script type="module" src="app.js?v=0.7.2"></script>
 </body>
 </html>

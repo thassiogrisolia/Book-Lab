@@ -156,3 +156,47 @@ export function spineTone(key) {
   for(const ch of norm(key))hash=(Math.imul(hash,31)+ch.charCodeAt(0))>>>0;
   return palette[hash%palette.length];
 }
+
+
+/** Narrow cabinet gallery. A normalized author group is never split between
+ * cabinets; a very large author receives additional bays within one cabinet. */
+export function planAuthorGallery(rooms=[], rowSize=9, levels=4) {
+  const capacity=rowSize*levels, authors=new Map(), optional=[];
+  for(const room of rooms){
+    const key=norm(room.name).replace(/[^\p{L}\p{N}]/gu,'')||'autoria a conferir';
+    const group=authors.get(key)||{name:room.name,items:[]};
+    for(const item of room.items){
+      const quantity=item.type==='book'?spineQuantity(item.book):1;
+      for(let copy=1;copy<=quantity;copy++){
+        const entry={...item,room:group.name,copy,quantity};
+        (room.optional?optional:group.items).push(entry);
+      }
+    }
+    if(!room.optional&&group.items.length)authors.set(key,group);
+  }
+  const cabinets=[];
+  let current=[];
+  function flush(){
+    if(!current.length)return;
+    const items=current.flatMap(g=>g.items), bays=[];
+    for(let offset=0;offset<items.length;offset+=capacity){
+      const part=items.slice(offset,offset+capacity), rows=[];
+      for(let i=0;i<part.length;i+=rowSize)rows.push(part.slice(i,i+rowSize));
+      bays.push(rows);
+    }
+    cabinets.push({authors:current.map(g=>g.name),items,bays,books:items.filter(x=>x.type==='book').length,gaps:items.filter(x=>x.type==='gap').length});
+    current=[];
+  }
+  for(const group of authors.values()){
+    group.items.sort((a,b)=>cmp(a.collection||a.book?.work?.universe,b.collection||b.book?.work?.universe)
+      || (a.volume??Number.MAX_SAFE_INTEGER)-(b.volume??Number.MAX_SAFE_INTEGER)
+      || cmp(a.type==='book'?title(a.book):a.label,b.type==='book'?title(b.book):b.label)
+      || a.copy-b.copy);
+    const used=current.reduce((sum,g)=>sum+g.items.length,0);
+    if(used+group.items.length>capacity)flush();
+    current.push(group);
+    if(group.items.length>=capacity)flush();
+  }
+  flush();
+  return {cabinets,optional,total:cabinets.reduce((sum,c)=>sum+c.books,0),rowSize,levels};
+}
