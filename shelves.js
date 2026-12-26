@@ -24,6 +24,7 @@ const aliases = new Map(Object.entries({
 }));
 const groupName = (b,mode) => {
   if (mode==='location') return text(b.ownership?.local || b.local || 'Sem localização');
+  if (mode==='curated') return text(author(b)) || text(work(b).universe || collection(b) || group(b)) || 'Autoria a conferir';
   if (mode==='author') return text(author(b)) || 'Autoria a conferir';
   if (mode==='universe') return text(work(b).universe || collection(b) || group(b));
   return collection(b) || text(work(b).universe) || `Obras avulsas · ${group(b)}`;
@@ -100,4 +101,58 @@ export function bookShape(book) {
   const validWidth=Number.isFinite(w)&&w>=5&&w<=45;
   return {ratio:validHeight&&validWidth?Math.max(.45,Math.min(1.3,w/h)):2/3,
     scale:validHeight?Math.max(.66,Math.min(1,h/25)):.9,estimated:!validHeight||!validWidth};
+}
+
+
+// Presentation only: expand declared whole quantities into individual spines,
+// then balance the continuous hall near author/collection boundaries.
+export function spineQuantity(book) {
+  const n=Number(book?.ownership?.quantity ?? book?.quantidade ?? 1);
+  return Number.isSafeInteger(n)&&n>0?n:1;
+}
+export function planSpineHall(rooms=[], count=3) {
+  const regular=[], optional=[], boundaries=[0];
+  for(const room of rooms) {
+    const target=room.optional?optional:regular;
+    for(const item of room.items) {
+      const quantity=item.type==='book'?spineQuantity(item.book):1;
+      for(let copy=1;copy<=quantity;copy++) target.push({...item,room:room.name,copy,quantity});
+    }
+    if(!room.optional) boundaries.push(regular.length);
+  }
+  const cabinets=[], total=regular.filter(x=>x.type==='book').length;
+  const n=Math.min(Math.max(1,count),Math.max(1,total));
+  // Use physical-copy count, not gaps, to balance. Prefer an author boundary
+  // within ~12% of the intended cabinet capacity; otherwise split a long group.
+  const prefix=[0];
+  for(const item of regular)prefix.push(prefix.at(-1)+(item.type==='book'?1:0));
+  let start=0;
+  for(let i=1;i<=n&&start<regular.length;i++){
+    let end=regular.length;
+    if(i<n){
+      const target=Math.round(total*i/n), tolerance=Math.max(2,Math.ceil(total/n*.12));
+      const eligible=boundaries.filter(j=>j>start&&j<regular.length&&prefix[j]>prefix[start]&&total-prefix[j]>=n-i&&Math.abs(prefix[j]-target)<=tolerance);
+      if(eligible.length) end=eligible.sort((a,b)=>Math.abs(prefix[a]-target)-Math.abs(prefix[b]-target)||a-b)[0];
+      else {end=start+1;while(end<regular.length&&prefix[end]<target)end++;}
+    }
+    const items=regular.slice(start,end);
+    cabinets.push({items,books:items.filter(x=>x.type==='book').length,gaps:items.filter(x=>x.type==='gap').length});
+    start=end;
+  }
+  return {cabinets,optional,total};
+}
+
+export function spineShape(book) {
+  const d=book?.edition?.dimensions||{}, pages=Number(book?.edition?.pages), thickness=Number(d.thicknessCm);
+  const shape=bookShape(book);
+  const valid=Number.isFinite(thickness)&&thickness>=.2&&thickness<=15;
+  const ratio=valid?Math.max(.46,Math.min(1,thickness/4)):Number.isFinite(pages)&&pages>0?Math.max(.48,Math.min(1,pages/620)):.7;
+  return {height:shape.scale,width:ratio,estimated:shape.estimated||!valid};
+}
+
+export function spineTone(key) {
+  const palette=['#542f35','#28483c','#283953','#6e442d','#49364f','#5b512e','#344a4f','#72453b','#3c3c48'];
+  let hash=0;
+  for(const ch of norm(key))hash=(Math.imul(hash,31)+ch.charCodeAt(0))>>>0;
+  return palette[hash%palette.length];
 }
