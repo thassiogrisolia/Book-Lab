@@ -68,7 +68,7 @@ export function startLab(){
     if(r.canvas){crop.width=r.width;crop.height=r.height;crop.getContext('2d').drawImage(r.canvas,0,0);ready();return;}
    }
    const frame=photo.getContext('2d').getImageData(0,0,photo.width,photo.height);
-   const auto=detectCoverCorners(frame);
+   const auto=detectPreview(photo,frame);
    if(auto){
     const p=rectifyPixels(frame,auto);
     crop.width=p.width;crop.height=p.height;
@@ -115,6 +115,24 @@ export function startLab(){
 
 // Local proposal only. Fit four long edges across the central scanlines.
 // A missing edge, clipped corner or competing frame requires manual input.
+// Retry only an abstention. Never use a smaller image to override a conflict.
+export function detectPreview(canvas,frame,diagnostic={},detect=detectCoverCorners){
+ const found=detect(frame,diagnostic);
+ const ratio=960/Math.max(frame.width,frame.height);
+ if(found||diagnostic.options||ratio>=1)return found;
+ const small=canvas.ownerDocument.createElement('canvas');
+ try{
+  const w=small.width=Math.round(frame.width*ratio),h=small.height=Math.round(frame.height*ratio);
+  const ctx=small.getContext('2d');
+  ctx.drawImage(canvas,0,0,w,h);
+  const alt={};
+  const points=detect(ctx.getImageData(0,0,w,h),alt);
+  if(!points)return null;
+  diagnostic.method='960 px · conferir';
+  return points.map(p=>({x:(p.x+.5)*frame.width/w-.5,y:(p.y+.5)*frame.height/h-.5}));
+ }finally{small.width=0;}
+}
+
 export function detectCoverCorners(frame,diagnostic={}){
  const corners=detectInitial(frame,diagnostic);
  if(!corners)return null;
@@ -372,7 +390,7 @@ export async function runBatch(input,env=globalThis){
     }finally{img.close();}
     const {width:w,height:h}=canvas,frame=ctx.getImageData(0,0,w,h);
     const diagnostic={};
-    const points=detectCoverCorners(frame,diagnostic);
+    const points=detectPreview(canvas,frame,diagnostic);
     result=JSON.stringify(points);
     if(!repeat){
      const preview=thumb.getContext('2d');
@@ -438,7 +456,8 @@ export function checkLateralEdges(frame,corners,diagnostic={}){
   const dx=local[0].y-extended[0].y,dy=local[1].y-extended[1].y;
   const span=local[1].x-local[0].x;
   log.stage="size";log.extension=[dx/span,dy/span];
-  if(Math.min(dx,dy)<span*.035||Math.max(dx,dy)>span*.30)continue;
+  if(Math.max(dx,dy)>span*.30||Math.max(dx,dy)<span*.035)continue;
+  if(Math.min(dx,dy)<span*.035&&Math.min(dx,dy)!==0)continue;
   const updated=orderCorners(extended.map(({x,y})=>({x:right?width-1-y:y,y:x})));
   if(updated){result=updated;log.stage='extended';}
  }
@@ -718,11 +737,20 @@ function traceEnd(q,index,data,w,h,log){
   return list;
  }
  const left=rail(a,d),right=rail(b,c);
- log.stage='support';log.rails=[left.length,right.length];log.pairs=0;log.hits=0;log.score=0;
+ // On a skewed book the printed band may meet one corner of the true edge.
+ // Permit that corner to stay fixed only with strong evidence at the other end.
+ log.rails=[left.length,right.length];
+ const anchored=(left.length===0)!==(right.length===0);
+ log.anchored=anchored;
+ if(anchored){
+  const p=left.length?b:a;
+  (left.length?right:left).push({x:p.x,y:p.y,k:0,support:0,drop:0});
+ }
+ log.stage='support';log.pairs=0;log.hits=0;log.score=0;
  if(left.length&&right.length)log.stage='outside';
  let best=0,result=null;
  for(const l of left)for(const r of right){
-  if(l.x<1||r.x>=w-1||Math.abs(l.k-r.k)>span*.18||l.drop+r.drop<.35)continue;
+  if(l.x<1||r.x>=w-1||Math.abs(l.k-r.k)>span*(anchored ? .25:.18)||l.drop+r.drop<(anchored ? .5:.35))continue;
   let hits=0,total=0;
   for(let i=1;i<40;i++){
    const t=i/40,x=l.x+t*(r.x-l.x),y=l.y+t*(r.y-l.y);
@@ -734,7 +762,7 @@ function traceEnd(q,index,data,w,h,log){
   log.pairs++;log.hits=Math.max(log.hits,hits);
   if(hits>=28)log.score=Math.max(log.score,score);
   log.stage=log.hits>=28?'score':'boundary';
-  if(hits>=28&&score>best&&score>.65){
+  if(hits>=(anchored?33:28)&&score>best&&score>(anchored ? .78:.65)){
    best=score;result=[{x:l.x,y:l.y},{x:r.x,y:r.y},c,d];
   }
  }
