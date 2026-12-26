@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {detectCoverCorners,rectifyPixels,reviewPair} from '../cover-lab.js';
+import {contrastCorners,detectCoverCorners,rectifyPixels,reviewPair} from '../cover-lab.js';
 const data=Uint8ClampedArray.from({length:64*64*4},(_,i)=>i%4===0?(i/4)%64:i%4===1?Math.floor(i/256):255);
 const source={data,width:64,height:64};
 const q=[{x:10,y:5},{x:52,y:8},{x:58,y:60},{x:3,y:58}];
@@ -65,4 +65,35 @@ test('oblique top wins over a strong horizontal background seam',()=>{
 test('ambiguous bright seam can defer to manual review',()=>{
  const q=detectCoverCorners(stripedBackground(x=>40-.075*x,195));
  assert.ok(!q||Math.abs(q[0].y-38)<4);
+});
+
+// Geometry approximated from the reported preview. No private pixels stored.
+function lightBook(scale=1){
+ const width=307*scale,height=413*scale,data=new Uint8ClampedArray(width*height*4);
+ for(let i=0;i<width*height;i++){
+  const x=i%width/scale,y=Math.floor(i/width)/scale;
+  const book=x>=78-.02*(y-111)&&x<=247+.066*(y-90)&&y>=111-.123*(x-78)&&y<=366+.05*(x-72);
+  const ink=y>118&&y<204&&x>92&&x<230&&x%12<5&&y%28<21;
+  const v=book?(ink?36:202):x<21?32:y>388&&y<395&&x%5<2?240:x>240&&x<280?26:72;
+  data.set([v,v,v,255],4*i);
+ }
+ return {width,height,data};
+}
+test('offset pale cover with dark lettering, shadow and camera stamp',()=>{
+ for(const scale of [1,3]){
+  const frame=lightBook(scale);
+  for(const detect of [contrastCorners,detectCoverCorners]){
+   const q=detect(frame);assert.ok(q);
+   [[78,111],[247,90],[266,376],[73,366]].forEach(([x,y],i)=>{
+    assert.ok(Math.hypot(q[i].x/scale-x,q[i].y/scale-y)<5);
+   });
+  }
+ }
+});
+test('contrast fallback refuses clipped or competing light areas',()=>{
+ for(const f of [(x,y)=>x<220&&y>60&&y<350,(x,y)=>y>50&&y<350&&((x>10&&x<130)||(x>165&&x<285))]){
+  const frame=scene(f);
+  for(let i=0;i<frame.data.length;i+=4)frame.data[i+1]=frame.data[i+2]=frame.data[i];
+  assert.equal(contrastCorners(frame),null);
+ }
 });
