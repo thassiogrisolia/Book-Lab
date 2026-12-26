@@ -50,7 +50,7 @@ export function orderCorners(points){
  return ordered;
 }
 
-import {differenceHash,hashSimilarity} from './covers.js';
+import {differenceHash,hashSimilarity} from './cover-evidence.js';
 // Analysis-only exposure correction; never modifies the archival image.
 export function normalizeExposure(rgba){
  if(!rgba||!rgba.length||rgba.length%4||Array.from(rgba).some(v=>!Number.isFinite(v)||v<0||v>255))throw Error('Invalid RGBA samples');

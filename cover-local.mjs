@@ -1,7 +1,7 @@
 import {createServer} from 'node:http';
 import {readFile} from 'node:fs/promises';
 
-const allowed=new Set(['cover-lab.html','cover-preview.js','cover-lab.js','cover-workflow.js','cover-image.js','cover-validation.html','cover-validation-ui.js','bie-cover-validation.mjs','bie-core.mjs','bie-confidence.mjs','bie-isbn.mjs','data.js']);
+const allowed=new Set(['cover-lab.html','cover-preview.js','cover-lab.js','cover-workflow.js','cover-image.js','cover-evidence.js','cover-validation.html','cover-validation-ui.js','bie-cover-validation.mjs','bie-core.mjs','bie-confidence.mjs','bie-isbn.mjs','data.js']);
 const server=createServer(async(req,res)=>{
  const file=req.url.split('?')[0].slice(1)||'cover-lab.html';
  if(req.headers.host!==host||req.method!=='GET'||!allowed.has(file)){
