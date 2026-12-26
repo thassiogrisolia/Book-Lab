@@ -36,7 +36,7 @@ export function reviewPair({bookId,referenceId,original,crop,art,checked}){
 
 export function startLab(){
  const batch=document.getElementById('batch');
- if(batch)batch.onchange=()=>runBatch(batch);
+ if(batch){setupMarks();batch.onchange=()=>runBatch(batch);}
  const el=id=>document.getElementById(id),photo=el('photo'),crop=el('crop'),art=el('art');
  const checks=[...document.querySelectorAll('input[type=checkbox]')];
  let points=[],ref='',revision=0;
@@ -131,7 +131,7 @@ export function detectCoverCorners(frame,diagnostic={}){
  if(primary)return primary;
  if(global)return checkUpperEdge(frame,global);
  if(initial)return null;
- const color=outlineProposal(frame,true);
+ const color=outlineProposal(frame,true)??outlineProposal(frame,'hue');
  if(color)diagnostic.method='Cor · conferir';
  return color?checkUpperEdge(frame,color):null;
 }
@@ -337,7 +337,7 @@ export function contrastCorners({width,height,data}){
 async function runBatch(input){
  const files=Array.from(input.files),grid=document.getElementById('grid'),summary=document.getElementById('summary');
  if(!files.length)return;
- input.disabled=true;grid.replaceChildren();
+ input.disabled=true;grid.replaceChildren();measurements.clear();
  const records=[];
  let proposed=0,review=0,errors=0,changed=0;
  try{
@@ -375,6 +375,18 @@ async function runBatch(input){
       preview.closePath();preview.strokeStyle='#111';preview.lineWidth=5;preview.stroke();
       preview.strokeStyle=points?'#00ffbd':outline===diagnostic.options[0]?'#ffbf36':'#fb70ff';preview.lineWidth=2;preview.stroke();
      }
+    }
+    if(!repeat&&globalThis.crypto?.subtle&&document.getElementById('marks-in')){
+     const hash=await crypto.subtle.digest('SHA-256',await file.arrayBuffer());
+     const id=Array.from(new Uint8Array(hash),b=>b.toString(16).padStart(2,'0')).join('');
+     const title=label.textContent;
+     const paint=()=>{
+      const q=references.get(id);
+      const error=q&&points?cornerError(q.map(p=>({x:p.x*w,y:p.y*h})),points):null;
+      label.textContent=title+(q?(error==null?' · sem seleção':' · desvio '+(error*100).toFixed(1)+'%'):'');
+     };
+     measurements.set(label,paint);paint();
+     thumb.style.cursor='zoom-in';thumb.onclick=()=>editMarks(file,id);
     }
     canvas.width=0;
    }catch{result='error';if(!repeat){errors++;label.textContent=(index+1)+' · Erro de processamento';thumb.width=0;}}
@@ -452,7 +464,11 @@ export function outlineProposal({width,height,data},colorOnly=false){
   for(let k=0;k<pixel.length;k+=3){
    const range=Math.max(pixel[k],pixel[k+1],pixel[k+2])-Math.min(pixel[k],pixel[k+1],pixel[k+2]);
    if(range>70)saturated++;
-   pixel[k]=pixel[k+1]=pixel[k+2]=Math.min(255,range*2);
+   if(colorOnly==='hue'){
+    // Preserve hue changes between neighbouring highly saturated covers.
+    const avg=(pixel[k]+pixel[k+1]+pixel[k+2])/3;
+    for(let c=k;c<k+3;c++)pixel[c]=Math.max(0,Math.min(255,128+2*(pixel[c]-avg)));
+   }else pixel[k]=pixel[k+1]=pixel[k+2]=Math.min(255,range*2);
   }
   if(saturated<w*h*.12)return null;
  }
@@ -531,4 +547,67 @@ export function outlineProposal({width,height,data},colorOnly=false){
  if(top&&options.some(o=>o.avg>=top.avg*.9&&o.q.every((p,i)=>Math.hypot(p.x-top.q[i].x,p.y-top.q[i].y)>.055*Math.min(w,h))))return null;
  if(!top||options.some(o=>o.score>top.score-.035&&o.q.some((p,i)=>Math.hypot(p.x-top.q[i].x,p.y-top.q[i].y)>.05*Math.min(w,h))))return null;
  return orderCorners(top.q.map(p=>({x:(p.x+.5)*step-.5,y:(p.y+.5)*step-.5})));
+}
+
+const references=new Map(),measurements=new Map();
+export function cornerError(reference,detected){
+ const q=orderCorners(reference),r=orderCorners(detected);
+ if(!q||!r)return null;
+ const length=Math.min(...q.map((p,i)=>Math.hypot(p.x-q[(i+1)%4].x,p.y-q[(i+1)%4].y)));
+ return Math.max(...q.map((p,i)=>Math.hypot(p.x-r[i].x,p.y-r[i].y)))/length;
+}
+export function validMarks(points){
+ return !!orderCorners(points)&&points.every(({x,y})=>x>=0&&y>=0&&x<=1&&y<=1);
+}
+function setupMarks(){
+ const el=id=>document.getElementById(id);
+ el('marks-out').onclick=()=>{
+  const link=document.createElement('a');
+  link.href=URL.createObjectURL(new Blob([JSON.stringify([...references])],{type:'application/json'}));
+  link.download='bie-cantos.json';link.click();setTimeout(()=>URL.revokeObjectURL(link.href),5000);
+ };
+ el('marks-in').onchange=async e=>{
+  const input=e.target;
+  if(!input.files.length)return;
+  try{
+   const rows=JSON.parse(await input.files[0].text());
+   if(!Array.isArray(rows)||!rows.every(([id,q])=>/^[0-9a-f]{64}$/.test(id)&&validMarks(q)))throw Error();
+   for(const [id,q] of rows)references.set(id,q.map(({x,y})=>({x,y})));
+   measurements.forEach(f=>f());el('mark-info').textContent=rows.length+' referências importadas.';
+  }catch{el('mark-info').textContent='Arquivo de referências inválido.';}
+  input.value='';
+ };
+}
+async function editMarks(file,id){
+ const el=id=>document.getElementById(id),dialog=el('editor'),canvas=el('detail');
+ const img=await createImageBitmap(file);
+ canvas.width=img.width;canvas.height=img.height;
+ const ctx=canvas.getContext('2d'),points=[];
+ function draw(){
+  ctx.drawImage(img,0,0);
+  if(points.length===4){
+   const q=orderCorners(points);
+   if(!q){points.length=0;el('hint').textContent='Marque quatro cantos distintos.';return;}
+   ctx.beginPath();for(const p of q)ctx.lineTo(p.x,p.y);
+   ctx.closePath();ctx.strokeStyle='#00ffbc';ctx.lineWidth=canvas.width/220;ctx.stroke();
+  }
+  for(const p of points){
+   ctx.beginPath();ctx.arc(p.x,p.y,canvas.width/110,0,2*Math.PI);ctx.fillStyle='#00ffbc';ctx.fill();ctx.strokeStyle='#111';ctx.lineWidth=canvas.width/500;ctx.stroke();
+  }
+  el('hint').textContent=points.length+'/4 cantos · Clique novamente para recomeçar.';
+  el('commit-marks').disabled=points.length!==4;
+ }
+ canvas.onclick=e=>{
+  const b=canvas.getBoundingClientRect();
+  if(points.length===4)points.length=0;
+  points.push({x:(e.clientX-b.left)*canvas.width/b.width,y:(e.clientY-b.top)*canvas.height/b.height});draw();
+ };
+ el('commit-marks').onclick=()=>{
+  if(points.length!==4)return;
+  references.set(id,points.map(p=>({x:p.x/canvas.width,y:p.y/canvas.height})));
+  measurements.forEach(f=>f());el('mark-info').textContent=references.size+' referências em memória. Exporte antes de fechar.';
+  dialog.close();
+ };
+ dialog.onclose=()=>{img.close();canvas.width=0;};
+ draw();dialog.showModal();
 }
