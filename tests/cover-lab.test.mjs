@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {refineOutline,detectPreview,reportRow,checkLateralEdges,runBatch,setupMarks,restoreMarks,markLabel,cornerError,validMarks,compareOutlines,outlineProposal,checkUpperEdge,contrastCorners,detectCoverCorners,rectifyPixels,reviewPair} from '../cover-lab.js';
+import {chooseRefinement,refineOutline,detectPreview,reportRow,checkLateralEdges,runBatch,setupMarks,restoreMarks,markLabel,cornerError,validMarks,compareOutlines,outlineProposal,checkUpperEdge,contrastCorners,detectCoverCorners,rectifyPixels,reviewPair} from '../cover-lab.js';
 const data=Uint8ClampedArray.from({length:64*64*4},(_,i)=>i%4===0?(i/4)%64:i%4===1?Math.floor(i/256):255);
 const source={data,width:64,height:64};
 const q=[{x:10,y:5},{x:52,y:8},{x:58,y:60},{x:3,y:58}];
@@ -319,4 +319,14 @@ test('do not infer multiple missing sides or blank contours',()=>{
  assert.equal(refineOutline(scene(()=>false),box(50,40,250,350)),null);
  const frame=scene((x,y)=>x>=42&&x<=255&&y>=45&&y<=360);
  assert.equal(refineOutline(frame,box(70,45,225,360)),null);
+});
+
+test('close boundary estimates preserve the larger outline in either order',()=>{
+ const full=box(10,10,110,170),trimmed=box(10,15,110,170);
+ assert.equal(chooseRefinement([full,trimmed]),full);
+ assert.equal(chooseRefinement([trimmed,full]),full);
+});
+test('competing refinements remain undecided when far apart',()=>{
+ assert.equal(chooseRefinement([box(10,10,110,170),box(25,10,110,170)]),null);
+ assert.equal(chooseRefinement([]),null);
 });
