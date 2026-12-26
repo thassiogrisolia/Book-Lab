@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {restoreMarks,markLabel,cornerError,validMarks,compareOutlines,outlineProposal,checkUpperEdge,contrastCorners,detectCoverCorners,rectifyPixels,reviewPair} from '../cover-lab.js';
+import {runBatch,setupMarks,restoreMarks,markLabel,cornerError,validMarks,compareOutlines,outlineProposal,checkUpperEdge,contrastCorners,detectCoverCorners,rectifyPixels,reviewPair} from '../cover-lab.js';
 const data=Uint8ClampedArray.from({length:64*64*4},(_,i)=>i%4===0?(i/4)%64:i%4===1?Math.floor(i/256):255);
 const source={data,width:64,height:64};
 const q=[{x:10,y:5},{x:52,y:8},{x:58,y:60},{x:3,y:58}];
@@ -200,4 +200,35 @@ test('manual reference is visible even if automatic detection abstains',()=>{
  assert.ok(markLabel('7',q,null).includes('Manual ✓'));
  assert.ok(markLabel('7',q,0).includes('0.0%'));
  assert.equal(markLabel('7',null,null),'7');
+});
+
+function batchFixture(failOverlay=false){
+ const grid={items:[],replaceChildren(){this.items=[];},append(x){this.items.push(x);}};
+ const elements={grid,summary:{},'marks-in':{},'marks-out':{},'mark-info':{}};
+ let dots=0;
+ const frame=scene((x,y)=>x>=30&&x<260&&y>=60&&y<360);
+ const ctx={drawImage(){},beginPath(){},lineTo(){},closePath(){},stroke(){},fill(){},save(){},restore(){},arc(){dots++;},
+  getImageData(){return frame;},putImageData(){if(failOverlay)throw Error('overlay');}};
+ const document={getElementById:id=>elements[id],createElement:()=>({style:{},getContext:()=>ctx,append(...args){this.children=args;}})};
+ const env={document,crypto:{subtle:{digest:async()=>new Uint8Array(32)}},createImageBitmap:async()=>({width:300,height:400,close(){}})};
+ const file={arrayBuffer:async()=>new ArrayBuffer(1)};
+ return {env,elements,file,dots:()=>dots};
+}
+test('batch keeps thumbnail and repaints four manual corners after import',async()=>{
+ const {env,elements,file,dots}=batchFixture();
+ setupMarks(env.document);
+ await runBatch({files:[file]},env);
+ const [label,canvas]=elements.grid.items[0].children;
+ assert.equal(canvas.width,360);
+ assert.ok(elements.summary.textContent.includes('1/1 sugestões · 0 divergências · 0 incertos · 0 erros'));
+ const before=dots();
+ await elements['marks-in'].onchange({target:{files:[{text:async()=>JSON.stringify([['0'.repeat(64),box(.1,.15,.86,.9)]])}]}});
+ assert.ok(label.textContent.includes('Manual ✓'));
+ assert.equal(dots()-before,4);
+});
+test('overlay failure cannot double-count or erase a detected photo',async()=>{
+ const {env,elements,file}=batchFixture(true);
+ await runBatch({files:[file]},env);
+ assert.equal(elements.grid.items[0].children[1].width,360);
+ assert.ok(elements.summary.textContent.includes('1/1 sugestões · 0 divergências · 0 incertos · 0 erros · 1 avisos'));
 });
