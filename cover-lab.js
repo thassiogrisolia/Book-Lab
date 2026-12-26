@@ -141,8 +141,8 @@ export function detectCoverCorners(frame,diagnostic={}){
  if(!routes||result!==corners||routes.color)return result;
  const candidates=diagnostic.options||((!routes.global||!routes.primary)&&result?[result]:[]);
  const alternatives=candidates.map(q=>refineOutline(frame,q)).filter(Boolean);
- if(alternatives.length!==1)return result;
- const refined=alternatives[0];
+ const refined=chooseRefinement(alternatives);
+ if(!refined)return result;
  routes.refined=refined;
  delete diagnostic.options;
  diagnostic.method='Bordas · conferir';
@@ -902,7 +902,7 @@ export function refineOutline(frame,q){
   const near=fits.find(f=>Math.abs(f.offset)<=4*unit&&Math.abs(f.slope)<=.08);
   const baseline=near?.hits||0;
   const outer=fits.filter(f=>f.offset>unit*5&&f.offset>Math.abs(f.slope)*len/2&&
-   (f.offset<=len*.22?f.hits>=28&&f.score>=50&&f.hits>=baseline+5:f.hits>=43&&f.score>=86&&f.hits>=baseline+8));
+   (f.offset<=len*.22?f.hits>=28&&f.score>=50&&f.hits>=baseline+4:f.hits>=43&&f.score>=86&&f.hits>=baseline+4&&f.score>=(near?.score||0)+12));
   const fit=outer.sort((a,b)=>b.hits-a.hits)[0]||near;
   if(!fit)return null;
   const shift=(point,k)=>({x:point.x+k*dy/len,y:point.y-k*dx/len});
@@ -923,4 +923,13 @@ export function refineOutline(frame,q){
  if(Math.min(ratio,1/ratio)<.46||Math.min(ratio,1/ratio)>.86)return null;
  if(lens.some((l,i)=>l>1.3*lens[(i+2)%4]))return null;
  return orderCorners(clipped);
+}
+export function chooseRefinement(options){
+ if(options.length===1)return options[0];
+ if(options.length!==2)return null;
+ const [a,b]=options;
+ const delta=Math.max(cornerError(a,b)??Infinity,cornerError(b,a)??Infinity);
+ if(delta>=.08)return null;
+ const area=q=>q.reduce((s,p,i)=>s+p.x*q[(i+1)%4].y-p.y*q[(i+1)%4].x,0);
+ return area(a)>=area(b)?a:b;
 }
