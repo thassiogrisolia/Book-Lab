@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {checkLateralEdges,runBatch,setupMarks,restoreMarks,markLabel,cornerError,validMarks,compareOutlines,outlineProposal,checkUpperEdge,contrastCorners,detectCoverCorners,rectifyPixels,reviewPair} from '../cover-lab.js';
+import {reportRow,checkLateralEdges,runBatch,setupMarks,restoreMarks,markLabel,cornerError,validMarks,compareOutlines,outlineProposal,checkUpperEdge,contrastCorners,detectCoverCorners,rectifyPixels,reviewPair} from '../cover-lab.js';
 const data=Uint8ClampedArray.from({length:64*64*4},(_,i)=>i%4===0?(i/4)%64:i%4===1?Math.floor(i/256):255);
 const source={data,width:64,height:64};
 const q=[{x:10,y:5},{x:52,y:8},{x:58,y:60},{x:3,y:58}];
@@ -260,4 +260,18 @@ test('preserve a portrait cover without scanning for sideways strips',()=>{
  const src=scene((x,y)=>x>60&&x<240&&y>50&&y<350);
  const q=box(60,50,240,350);
  assert.equal(checkLateralEdges(src,q),q);
+});
+
+test('report separates missed selections from candidate error and omits file identifiers',()=>{
+ const q=box(.1,.1,.9,.9);
+ const sample={index:7,id:'private',file:'private',w:100,h:100,points:null,diagnostic:{routes:{global:box(10,10,90,90)},options:[]}};
+ const r=reportRow(sample,q);
+ assert.equal(r.error,null);assert.equal(r.routes.global,0);assert.equal(r.method,'review');
+ assert.ok(!JSON.stringify(r).includes('private'));
+});
+test('trace reports each end without requiring marks',()=>{
+ const src=scene((x,y)=>x>25&&x<275&&y>120&&y<280),diagnostic={};
+ checkLateralEdges(src,box(25,120,275,280),diagnostic);
+ assert.equal(diagnostic.ends.length,2);
+ assert.ok(diagnostic.ends.every(e=>e.stage));
 });
