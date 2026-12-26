@@ -118,6 +118,11 @@ export function startLab(){
 export function detectCoverCorners(frame){
  const {width:w,height:h,data}=frame;
  if(!Number.isInteger(w)||!Number.isInteger(h)||Math.min(w,h)<96||data?.length!==w*h*4)return null;
+ const corners=initialCorners(frame);
+ return corners?checkUpperEdge(frame,corners):null;
+}
+function initialCorners(frame){
+ const {width:w,height:h}=frame;
  const edges=fitEdges(frame),surface=contrastCorners(frame);
  if(!edges&&!surface)return fitEdges(frame,true);
  if(!edges||!surface)return edges??surface;
@@ -345,4 +350,52 @@ async function runBatch(input){
   }
   summary.textContent=proposed+'/'+files.length+' sugestões · '+errors+' erros · Repetição da primeira foto: '+changed;
  }finally{input.disabled=false;input.value='';}
+}
+
+// Check whether both side boundaries continue above a proposed title cut.
+// Expand only when a continuous outer seam joins the extended sides.
+export function checkUpperEdge({width:w,height:h,data},q){
+ const [a,b,c,d]=q;
+ const height=Math.min(d.y-a.y,c.y-b.y);
+ const step=Math.max(1,Math.round(height/300));
+ const limit=Math.min(height*.16,a.y-3*step,b.y-3*step);
+ if(limit<6*step)return q;
+ const extend=(p,r,y)=>({x:p.x+y*(p.x-r.x)/(r.y-p.y),y:p.y-y});
+ function edge(x,y,dx,dy){
+  const x1=Math.round(x-dx),x2=Math.round(x+dx),y1=Math.round(y-dy),y2=Math.round(y+dy);
+  if(x1<0||y1<0||x2>=w||y2>=h)return 0;
+  const i=4*(y1*w+x1),j=4*(y2*w+x2);
+  return Math.max(Math.abs(data[i]-data[j]),Math.abs(data[i+1]-data[j+1]),Math.abs(data[i+2]-data[j+2]));
+ }
+ function continuation(p,r){
+  let hits=0,last=0;
+  for(let k=2*step;k<=limit;k+=step){
+   const v=extend(p,r,k);
+   let strength=0;
+   for(let offset=-2;offset<=2;offset++)strength=Math.max(strength,edge(v.x+offset*step,v.y,2*step,0));
+   if(strength>=32){hits++;if(hits>=.7*(k/step-1))last=k;}
+  }
+  return last;
+ }
+ const left=continuation(a,d),right=continuation(b,c);
+ if(Math.min(left,right)<5*step)return q;
+ let best=0,out=null;
+ for(let i=4*step;i<=Math.min(limit,left+2*step);i+=step){
+  for(let j=4*step;j<=Math.min(limit,right+2*step);j+=step){
+   if(Math.abs(i-j)>height*.065)continue;
+   const l=extend(a,d,i),r=extend(b,c,j);
+   if(l.x<1||r.x>=w-1)continue;
+   let hits=0,score=0;
+   for(let k=1;k<40;k++){
+    const t=k/40;
+    const value=edge(l.x+(r.x-l.x)*t,l.y+(r.y-l.y)*t,0,2*step);
+    if(value>=24){hits++;score+=Math.min(80,value);}
+   }
+   if(hits<25)continue;
+   score=score/3120+.45*(i+j)/(left+right);
+   if(score>best){best=score;out=[l,r,c,d];}
+  }
+ }
+ if(!out)return Math.min(left,right)>height*.04?null:q;
+ return orderCorners(out);
 }
