@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src https://openlibrary.org https://www.googleapis.com https://brasilapi.com.br; base-uri 'none'; form-action 'none'">
+<title>Pesquisa bibliográfica | BIE Lab</title>
+<link rel="stylesheet" href="./bie-lab.css">
+<script type="module" src="./bie-search-lab-ui.js"></script>
+</head>
+<body><main>
+<a href="./bie-lab.html">← BIE Lab</a>
+<header class="hero"><small>BOOK LAB / ENSAIO</small><h1>Pesquisa bibliográfica</h1><p>Verifique a decisão do BIE sem alterar o acervo.</p></header>
+<section class="controls">
+<label>Modo<select id="mode"><option value="mock">Simulação local (sem consultas externas)</option><option value="real">Consulta real às fontes bibliográficas</option></select></label>
+<label id="scenario-label">Cenário<select id="scenario"><option value="match">Correspondência</option><option value="divergence">Divergência de editora</option><option value="partial">Autoria ausente</option><option value="identity">Conflito de identidade</option><option value="empty">Sem resultados</option><option value="error">Fonte indisponível</option></select></label>
+<div class="form-grid"><label>Título<input id="title" maxlength="300"></label><label>Autor<input id="author" maxlength="300"></label><label>ISBN<input id="isbn" maxlength="40"></label></div>
+<p id="notice" class="field-help" aria-live="polite"></p>
+</section><div id="panel"></div>
+</main></body></html>
