@@ -1,0 +1,18 @@
+<!doctype html><html lang="pt-BR"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; img-src data: blob:; connect-src 'none'">
+<title>Book Lab · Revisão de capas</title>
+<style>
+body{background:#111724;color:#edf3ff;font:16px/1.5 system-ui;margin:4vw auto;padding:0 4vw;max-width:1150px}small,h2{color:#8de1d6;letter-spacing:.08em}h1{margin:.3em 0}h2{font-size:1rem}main{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(260px,100%),1fr));gap:16px}section,footer{background:#202b3f;padding:16px;border-radius:14px;min-width:0}input{max-width:100%}canvas{width:100%;display:block}canvas[width="0"]{display:none}div{position:relative;margin-top:14px}#photo{cursor:crosshair}i{position:absolute;width:10px;height:10px;border-radius:50%;background:#0de9d1;border:2px solid #111;transform:translate(-50%,-50%);pointer-events:none}label{display:block;margin:8px 0}button{padding:12px 20px;border:0;border-radius:8px;background:#8de1d6;color:#101d30;font-weight:bold}button:disabled{opacity:.45}#status{color:#ffd491}
+</style>
+<small>BOOK LAB / BIE COVER</small><h1>Revisão de capas</h1>
+<p>Prévia local sem envio ou alteração do acervo. Use uma arte já recriada. Imagens acima de 2400 px no lado maior serão reduzidas.</p>
+<main><section><h2>1 · Foto privada</h2><input id="source" aria-label="Foto" type="file" accept="image/*"><div><canvas id="photo" width="0"></canvas><span id="marks"></span></div></section>
+<section><h2>2 · Referência</h2><p>Marque os quatro cantos na foto. Para refazer o recorte, clique novamente.</p><canvas id="crop" width="0"></canvas></section>
+<section><h2>3 · Recriação</h2><input id="drawing" aria-label="Arte recriada" type="file" accept="image/*"><div><canvas id="art" width="0"></canvas></div></section></main>
+<p id="status" role="status">Escolha a foto do exemplar.</p><p id="metrics"></p>
+<footer><label><input type="checkbox"> O recorte corresponde ao exemplar e mostra a capa inteira.</label>
+<label><input type="checkbox"> Conferi todos os textos, inclusive acentos e nomes.</label>
+<label><input type="checkbox"> A arte preserva a composição e não acrescenta elementos.</label>
+<label><input type="checkbox"> A recriação está nítida e sem fundo externo.</label>
+<button id="save" disabled>Exportar recriação em PNG</button></footer>
+<script type="module" src="./cover-preview.js"></script></html>
