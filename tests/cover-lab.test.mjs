@@ -245,3 +245,19 @@ test('unrelated line outside a sideways cover does not expand it',()=>{
  const q=box(25,120,235,280);
  assert.equal(checkLateralEdges(src,q),q);
 });
+
+test('recover sloped end when printed band is vertical and outer rail contrast is weak',()=>{
+ const src=scene(()=>false);
+ for(let y=115;y<=285;y++)for(let x=25;x<=246+(y-115)*.09;x++){
+  const i=4*(y*300+x);
+  src.data[i]=x<230?190:68;
+  if(x>=230&&y>120&&y<280)src.data[i+1]=150;
+ }
+ const q=checkLateralEdges(src,box(25,115,229,285));
+ assert.ok(Math.abs(q[1].x-246)<5&&Math.abs(q[2].x-261)<5);
+});
+test('preserve a portrait cover without scanning for sideways strips',()=>{
+ const src=scene((x,y)=>x>60&&x<240&&y>50&&y<350);
+ const q=box(60,50,240,350);
+ assert.equal(checkLateralEdges(src,q),q);
+});
