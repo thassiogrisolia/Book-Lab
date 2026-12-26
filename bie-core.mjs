@@ -1,4 +1,4 @@
-export const CORE_POLICY='2.1-draft';
+export const CORE_POLICY='2.2-draft';
 const levels=new Set(['work','expression','edition','printing','exemplar']);
 export function decideField({field,level,current,candidate,confidence,conflicts=[]}={}){
  if(!levels.has(level)||typeof field!=='string'||!field.trim()||!Array.isArray(conflicts))throw Error('Invalid decision input');
@@ -27,17 +27,25 @@ export function decideBenchmarkAgreement(agreement,confidence,assessment){
 }
 
 /** Select a representation, not a bibliographic approval. No persistence here. */
-export function decideCover({current,physical,digital=[]}={}){
+export function decideCover({current,physical,digital=[],reconstruction}={}){
  if(!Array.isArray(digital))throw Error('Invalid cover candidates');
  const result=(state,representation,reason)=>({state,representation,reason,writeAllowed:false,automaticApproval:false});
  if(current?.approved===true)return result('preserve',current,'Existing approved cover');
  const usable=x=>typeof x?.image==='string'&&x.image.trim().length>0&&x.qualityVerified===true;
- const eligible=digital.filter(x=>usable(x)&&x.equivalenceVerified===true&&x.conflict===false&&x.ambiguous===false&&typeof x.artworkId==='string'&&x.artworkId.trim());
+ const eligible=digital.filter(x=>usable(x)&&x.image.trim()!==physical?.image?.trim?.()&&x.equivalenceVerified===true&&x.conflict===false&&x.ambiguous===false&&typeof x.artworkId==='string'&&x.artworkId.trim());
  const artworks=new Set(eligible.map(x=>x.artworkId));
  if(artworks.size===1){
   const best=[...eligible].sort((a,b)=>(Number(b.pixelCount)||0)-(Number(a.pixelCount)||0))[0];
   return result('select-digital',best,'Verified equivalent artwork');
  }
- if(usable(physical)&&physical.associationVerified===true&&physical.fidelityVerified===true)return result('select-physical',physical,'Faithful physical cover; digital equivalence not established');
- return result('request-photo',null,'No reliable representation available');
+ if(!usable(physical)||physical.associationVerified!==true||physical.fidelityVerified!==true)
+  return result('request-photo',null,'A reliable private reference is required');
+ if(!reconstruction)return result('request-reconstruction',null,'Recreate artwork from private evidence');
+ const r=reconstruction;
+ if(!usable(r)||r.image.trim()===physical.image.trim()||r.fidelityVerified!==true||
+    r.textVerified!==true||r.conflict!==false||r.bookId!==physical.bookId||
+    typeof physical.referenceId!=='string'||!physical.referenceId.trim()||
+    r.referenceId!==physical.referenceId)
+  return result('review-reconstruction',null,'Check source, text and artwork fidelity');
+ return result('select-reconstruction',r,'Verified digital reconstruction');
 }
