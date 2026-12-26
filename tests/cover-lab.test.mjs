@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {compareOutlines,outlineProposal,checkUpperEdge,contrastCorners,detectCoverCorners,rectifyPixels,reviewPair} from '../cover-lab.js';
+import {cornerError,validMarks,compareOutlines,outlineProposal,checkUpperEdge,contrastCorners,detectCoverCorners,rectifyPixels,reviewPair} from '../cover-lab.js';
 const data=Uint8ClampedArray.from({length:64*64*4},(_,i)=>i%4===0?(i/4)%64:i%4===1?Math.floor(i/256):255);
 const source={data,width:64,height:64};
 const q=[{x:10,y:5},{x:52,y:8},{x:58,y:60},{x:3,y:58}];
@@ -168,4 +168,21 @@ test('colour pass detects vivid surfaces and skips neutral backgrounds',()=>{
  }
  assert.ok(outlineProposal(src,true));
  assert.equal(outlineProposal(faintCover(),true),null);
+});
+
+test('worst corner distance uses the shortest side regardless of click order',()=>{
+ const q=box(10,10,110,210);
+ assert.equal(cornerError(q,[...q].reverse()),0);
+ assert.equal(cornerError(q,box(10,20,110,210)),.1);
+ assert.equal(cornerError(q,null),null);
+});
+test('reference coordinates stay inside the image',()=>{
+ assert.ok(validMarks(box(0,0,1,1)));
+ assert.equal(validMarks(box(-1,0,1,1)),false);
+ assert.equal(validMarks(box(0,0,0,1)),false);
+});
+test('chromatic boundary distinguishes two equally saturated surfaces',()=>{
+ const frame=scene((x,y)=>x>40&&x<255&&y>35&&y<360);
+ for(let i=0;i<frame.data.length;i+=4)frame.data.set(frame.data[i]===190?[220,60,160,255]:[160,220,60,255],i);
+ assert.ok(outlineProposal(frame,'hue'));
 });
