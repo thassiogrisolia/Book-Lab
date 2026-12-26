@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {contrastCorners,detectCoverCorners,rectifyPixels,reviewPair} from '../cover-lab.js';
+import {checkUpperEdge,contrastCorners,detectCoverCorners,rectifyPixels,reviewPair} from '../cover-lab.js';
 const data=Uint8ClampedArray.from({length:64*64*4},(_,i)=>i%4===0?(i/4)%64:i%4===1?Math.floor(i/256):255);
 const source={data,width:64,height:64};
 const q=[{x:10,y:5},{x:52,y:8},{x:58,y:60},{x:3,y:58}];
@@ -116,4 +116,16 @@ test('consecutive uncertain photos do not disable the detector',()=>{
  assert.ok(first);
  for(let i=0;i<4;i++)assert.equal(detectCoverCorners(scene(()=>false)),null);
  assert.equal(JSON.stringify(detectCoverCorners(lightBook())),JSON.stringify(first));
+});
+
+test('recover a header above an internal horizontal line',()=>{
+ const src=scene((x,y)=>x>=40&&x<=260&&y>=50&&y<=360);
+ for(let y=80;y<360;y++)for(let x=40;x<=260;x++)src.data[4*(y*300+x)]=100;
+ const q=checkUpperEdge(src,[{x:40,y:80},{x:260,y:80},{x:260,y:360},{x:40,y:360}]);
+ assert.ok(q&&Math.abs(q[0].y-50)<=2&&Math.abs(q[1].y-50)<=2);
+});
+test('do not expand to unrelated horizontal background line',()=>{
+ const src=scene((x,y)=>y<50||x>=40&&x<=260&&y>=80&&y<=360);
+ const q=[{x:40,y:80},{x:260,y:80},{x:260,y:360},{x:40,y:360}];
+ assert.equal(checkUpperEdge(src,q),q);
 });
