@@ -113,7 +113,18 @@ export function startLab(){
 
 // Local proposal only. Fit four long edges across the central scanlines.
 // A missing edge, clipped corner or competing frame requires manual input.
-export function detectCoverCorners({width:w,height:h,data}){
+export function detectCoverCorners(frame){
+ const {width:w,height:h,data}=frame;
+ if(!Number.isInteger(w)||!Number.isInteger(h)||Math.min(w,h)<96||data?.length!==w*h*4)return null;
+ const edges=fitEdges(frame),surface=contrastCorners(frame);
+ if(!edges||!surface)return edges??surface;
+ // A parallel object beside the cover may steal an entire side.
+ const near=surface.map((p,i)=>Math.hypot(p.x-edges[i].x,p.y-edges[i].y)<.035*Math.min(w,h));
+ if(near.every(Boolean))return edges;
+ if(near.some((ok,i)=>ok&&near[(i+1)%4]))return surface;
+ return null;
+}
+function fitEdges({width:w,height:h,data}){
  if(!Number.isInteger(w)||!Number.isInteger(h)||Math.min(w,h)<96||data?.length!==w*h*4)return null;
  function side(vertical,reverse){
   const length=vertical?w:h,span=vertical?h:w;
@@ -215,4 +226,55 @@ export function detectCoverCorners({width:w,height:h,data}){
  if(points.some(p=>p.x<1||p.y<1||p.x>=w-1||p.y>=h-1))return null;
  const area=points.reduce((s,p,i)=>{const q=points[(i+1)%4];return s+p.x*q.y-p.y*q.x;},0)/2;
  return area>=w*h*.25&&area<=w*h*.98?orderCorners(points):null;
+}
+
+// Secondary detector for a light cover against a dark surround.
+// Require one dominant connected surface and stable corners at two thresholds.
+export function contrastCorners({width,height,data}){
+ const stride=Math.max(1,Math.ceil(Math.max(width,height)/600));
+ const w=Math.ceil(width/stride),h=Math.ceil(height/stride),n=w*h;
+ const gray=new Uint8Array(n),rim=[];
+ for(let y=0;y<h;y++)for(let x=0;x<w;x++){
+  const i=4*stride*(y*width+x);
+  const value=gray[y*w+x]=data[i+3]===255?(data[i]+2*data[i+1]+data[i+2])/4:0;
+  if(x<2||x>=w-2||y<2||y>=h-2)rim.push(value);
+ }
+ rim.sort((a,b)=>a-b);
+ const bg=rim[Math.floor(rim.length/2)];
+ if(bg>150||rim[Math.floor(rim.length*.8)]-bg>45)return null;
+ function locate(threshold){
+  const mask=gray.map(v=>v>=threshold?1:0),queue=new Int32Array(n);
+  let found=null;
+  for(let i=0;i<n;i++){
+   if(!mask[i])continue;
+   let count=1,clipped=false;
+   queue[0]=i;mask[i]=0;
+   const corners=[],scores=[-Infinity,-Infinity,-Infinity,-Infinity];
+   function visit(j){if(mask[j]){mask[j]=0;queue[count++]=j;}}
+   for(let k=0;k<count;k++){
+    const j=queue[k],x=j%w,y=Math.floor(j/w);
+    if(x<2||x>=w-2||y<2||y>=h-2)clipped=true;
+    if(x)visit(j-1);
+    if(x<w-1)visit(j+1);
+    if(y)visit(j-w);
+    if(y<h-1)visit(j+w);
+    const values=[-x-y,x-y,x+y,y-x];
+    for(let m=0;m<4;m++)if(values[m]>scores[m]){
+     scores[m]=values[m];corners[m]={x:x*stride,y:y*stride};
+    }
+   }
+   if(count<n*.10)continue;
+   if(found||clipped||!orderCorners(corners))return null;
+   const area=corners.reduce((sum,p,k)=>{
+    const q=corners[(k+1)%4];return sum+p.x*q.y-p.y*q.x;
+   },0)/2;
+   const fill=count*stride*stride/area;
+   if(area<width*height*.18||area>width*height*.94||fill<.62||fill>1.08)return null;
+   found=corners;
+  }
+  return found;
+ }
+ const low=locate(bg+42),high=locate(bg+68);
+ if(!low||!high||low.some((p,i)=>Math.hypot(p.x-high[i].x,p.y-high[i].y)>.022*Math.min(width,height)))return null;
+ return low;
 }
