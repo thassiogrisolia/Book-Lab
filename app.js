@@ -1,3 +1,4 @@
+import {buildBiePanel} from './bie-panel.js';
 import { BookStore, filterBooks, getStats, getCollections, downloadText, isApproved, getConfirmedCover, normalizeISBN, normalizeBook, planConfirmedCorrections } from './data.js?v=0.7.9';
 import {readHistoricalWorkbook,reconcilePlan,fieldComparison,applyHistorical} from './historical.js?v=0.7.0';
 import {buildCapturePanel,scanPending,evidenceSize} from './inventory.js?v=0.7.0';
@@ -7,6 +8,7 @@ import {createCoverFrame,savedCrop,cropSource,normalizedCrop,portraitCrop,clearC
 import {reviewQueue,reviewConfidence,reviewCoverEdit,reviewMismatch,recentCoverSelections,planCoverUndos} from './cover-review.js?v=0.7.11';
 import {syncDecision,sendDelay,retryDelay,permanentSyncError} from './sync-policy.js?v=0.6.3';
 
+let editorBiePanel=null;
 const $ = id => document.getElementById(id);
 const el = (tag, cls, value) => {
   const node = document.createElement(tag);
@@ -1384,7 +1386,7 @@ function newRecord() {
 function openBook(id=null,scan=false) {
   if(!authUser||syncBusy)return;
   const original=id?store.activeBooks.find(b=>bookId(b)===id):newRecord();if(!original)return;
-  capturePanel?.cancel();capturePanel=null;currentBook=clone(original);creating=!id;dirty=false;
+  editorBiePanel?.cancel();editorBiePanel=null;capturePanel?.cancel();capturePanel=null;currentBook=clone(original);creating=!id;dirty=false;
   if($('btn-save-next'))$('btn-save-next').hidden=!scan;
   if($('btn-delete-book'))$('btn-delete-book').hidden=creating;
   const dialog=$('book-dialog'),editor=$('book-editor'); if(!dialog||!editor)return;
@@ -1404,6 +1406,22 @@ function openBook(id=null,scan=false) {
   const draft=currentBook,epoch=authEpoch,uid=authUser.uid;
   capturePanel=buildCapturePanel(draft,{active:()=>currentBook===draft&&sessionStill(epoch,uid)&&!syncBusy,changed:setDirty,setDraft:setDraftField,readField:path=>readDraftField(path),labelFor:fieldLabel,showImage,canAttach:length=>snapshotEstimate(draft,length)<92*1024*1024});
   editor.append(capturePanel.element);
+  if(!scan){
+    editorBiePanel=buildBiePanel({
+      active:()=>currentBook===draft&&sessionStill(epoch,uid)&&!syncBusy,
+      readRecord:()=>({
+        title:bibliographicText(readDraftField('work.title')),
+        author:list(readDraftField('work.authors')).map(bibliographicText).filter(Boolean).join('; '),
+        isbn:knownISBN({edition:{
+          isbn13:readDraftField('edition.isbn13'),
+          isbn10:readDraftField('edition.isbn10'),
+          isbnReference:readDraftField('edition.isbnReference')
+        }})
+      })
+    });
+    editor.append(editorBiePanel.element);
+  }
+
   for(const [label,fields]of groups){const section=el('section','editor-section');section.append(el('h3','',label));const fieldsGrid=el('div','editor-fields');for(const field of fields)fieldsGrid.append(makeField(currentBook,field));section.append(fieldsGrid);
     if(label==='Obra e autoria'){
       const tags=el('div','subject-chips');for(const subject of list(currentBook.work?.subjects)){
@@ -1441,7 +1459,7 @@ function openBook(id=null,scan=false) {
 }
 
 function setDirty(){dirty=true;}
-function closeEditor(force=false){if(syncBusy&&!force)return;if(dirty&&!force&&!confirm('Descartar alterações não salvas?'))return;capturePanel?.cancel();capturePanel=null;editorCoverSearch?.abort();editorCoverSearch=null;dirty=false;currentBook=null;if($('editor-feedback')){$('editor-feedback').hidden=true;$('editor-feedback').textContent='';}const dialog=$('book-dialog');if(dialog?.close)dialog.close();else dialog?.removeAttribute('open');scheduleAutoSync();}
+function closeEditor(force=false){if(syncBusy&&!force)return;if(dirty&&!force&&!confirm('Descartar alterações não salvas?'))return;editorBiePanel?.cancel();editorBiePanel=null;capturePanel?.cancel();capturePanel=null;editorCoverSearch?.abort();editorCoverSearch=null;dirty=false;currentBook=null;if($('editor-feedback')){$('editor-feedback').hidden=true;$('editor-feedback').textContent='';}const dialog=$('book-dialog');if(dialog?.close)dialog.close();else dialog?.removeAttribute('open');scheduleAutoSync();}
 async function saveEditor(event){
   event.preventDefault();
   if(!currentBook||!authUser)return;

@@ -1,0 +1,12 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {decideField,decideBenchmarkAgreement} from '../bie-core.mjs';
+const base={field:'publisher',level:'edition',candidate:'Example Press',confidence:{state:'strong-candidate'}};
+test('approved values remain preserved',()=>assert.equal(decideField({...base,current:{approved:true,value:'Original'}}).state,'preserve'));
+test('strong evidence permits proposal but never writing',()=>{const r=decideField(base);assert.equal(r.state,'propose');assert.equal(r.writeAllowed,false);assert.equal(r.automaticApproval,false);});
+test('unrelated field conflict does not block publisher',()=>assert.equal(decideField({...base,conflicts:[{level:'edition',field:'pages'}]}).state,'propose'));
+test('printing conflict does not block edition',()=>assert.equal(decideField({...base,conflicts:[{level:'printing'}]}).state,'propose'));
+test('work conflict blocks edition',()=>assert.equal(decideField({...base,conflicts:[{level:'work'}]}).state,'review-conflict'));
+test('unknown conflict scope is conservative',()=>assert.equal(decideField({...base,conflicts:[{}]}).state,'review-conflict'));
+test('benchmark identity conflict remains blocked',()=>assert.equal(decideBenchmarkAgreement({field:'publisher',value:'Example'},base.confidence,{identityConflicts:[{}]}).state,'review-conflict'));
+test('insufficient confidence never proposes',()=>assert.equal(decideField({...base,confidence:{state:'insufficient'}}).state,'insufficient'));
