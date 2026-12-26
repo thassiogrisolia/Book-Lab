@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>BIE Performance Center</title>
+<style>
+:root{color-scheme:dark;font-family:system-ui,sans-serif;background:#131b19;color:#e5efe8}
+body{margin:0}main{max-width:1000px;margin:auto;padding:32px 20px 60px}
+h1{font-size:clamp(1.65rem,4vw,2.5rem);margin:0 0 8px}h2{font-size:1.2rem}h3{font-size:.94rem}
+p{color:#b7c8c0;line-height:1.5}label{display:block;font-weight:650;margin-bottom:8px}
+input{max-width:100%;padding:12px;border:1px solid #537264;border-radius:9px;background:#1c2a25;color:inherit}
+section.report, #comparison:not(:empty){background:#1b2924;border:1px solid #355247;border-radius:14px;padding:20px;margin-top:18px}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(135px,1fr));gap:10px}
+.metric{background:#111e19;border-radius:9px;padding:12px;min-width:0}.metric span{display:block;font-size:.83rem;color:#b7c8c0}
+.metric strong{font-size:1.45rem;display:block;margin:6px 0}.track{height:5px;border-radius:4px;background:#344b40;overflow:hidden}.bar{height:100%;background:#62dca0}
+table{border-collapse:collapse;width:100%;font-size:.88rem}th,td{text-align:left;padding:9px;border-bottom:1px solid #355247}th{color:#b7c8c0}
+.scroll{overflow:auto}.ok{color:#62dca0}.warn{color:#f2c779}#status{min-height:1.5em}
+</style>
+</head><body><main>
+<h1>BIE Performance Center</h1>
+<p>Analise relatórios do Runner e compare versões com a mesma base de avaliação. Os arquivos são processados neste navegador, sem envio ou armazenamento.</p>
+<label for="reports">Selecione um ou dois relatórios JSON (mais antigo primeiro)</label>
+<input id="reports" type="file" accept=".json,application/json" multiple>
+<p id="status" role="status"></p><div id="results"></div><div id="comparison"></div>
+</main><script type="module" src="./bie-performance-ui.js"></script></body></html>

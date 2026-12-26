@@ -49,7 +49,7 @@ export async function run(inputs,references,{research=researchExpanded,mode='ful
   }catch(e){predictions.push({id:input.id,fields:{}});details.push({id:input.id,error:e.name,ms:Date.now()-start});}
   await onProgress({fingerprint,predictions:predictions.slice(),details:details.slice(),completed:predictions.length,total:inputs.length});
  }
- return {fingerprint,mode,corePolicy:CORE_POLICY,confidencePolicy:CONFIDENCE_POLICY,diagnostic,summary:{processed:details.length,failed:details.filter(d=>d.error).length,withSourceErrors:details.filter(d=>d.assessment?.errors?.length).length,blockedFields:details.reduce((n,d)=>n+(d.decisions||[]).filter(c=>c.state==='review-conflict').length,0)},timestamp:new Date().toISOString(),predictions,details,benchmark:evaluateBenchmark(references,predictions)};
+ return {fingerprint,cohortFingerprint:digest({mode,inputs,references}),mode,corePolicy:CORE_POLICY,confidencePolicy:CONFIDENCE_POLICY,diagnostic,summary:{processed:details.length,failed:details.filter(d=>d.error).length,withSourceErrors:details.filter(d=>d.assessment?.errors?.length).length,blockedFields:details.reduce((n,d)=>n+(d.decisions||[]).filter(c=>c.state==='review-conflict').length,0)},timestamp:new Date().toISOString(),predictions,details,benchmark:evaluateBenchmark(references,predictions)};
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(resolve(process.argv[1])).href){
  const [inputPath,goldPath,outputPath,mode='full']=process.argv.slice(2);

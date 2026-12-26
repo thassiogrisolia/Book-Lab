@@ -5,6 +5,7 @@ import {run} from './bie-runner.mjs';
 import {diagnose} from './bie-diagnostic.mjs';
 import {canonicalISBN} from './bie-isbn.mjs';
 import {evaluateBenchmark} from './bie-benchmark.mjs';
+import {summarizePerformance} from './bie-performance.mjs';
 const present=v=>typeof v==='string'&&v.trim().length>0;
 export function planSuite(inputs,references){
  if(!Array.isArray(inputs)||!Array.isArray(references))throw Error('Expected arrays');
@@ -28,7 +29,7 @@ export async function runSuite(inputs,references,{runner=run,diagnostic=null,che
  }
  const common=plan.modes[0].inputs.map(r=>r.id).filter(id=>plan.modes.every(m=>m.inputs.some(r=>r.id===id)));
  const commonSet=new Set(common),gold=references.filter(r=>commonSet.has(r.id));
- return {timestamp:new Date().toISOString(),diagnostic,unmatchedInputs:plan.unmatchedInputs,unmatchedReferences:plan.unmatchedReferences,commonCohortSize:common.length,modes:reports.map(({name,eligible,report})=>({name,eligible,overall:report.benchmark.overall,commonCohort:common.length?evaluateBenchmark(gold,report.predictions.filter(p=>commonSet.has(p.id))).overall:null,summary:report.summary}))};
+ return {timestamp:new Date().toISOString(),diagnostic,unmatchedInputs:plan.unmatchedInputs,unmatchedReferences:plan.unmatchedReferences,commonCohortSize:common.length,modes:reports.map(({name,eligible,report})=>({name,eligible,overall:report.benchmark.overall,commonCohort:common.length?evaluateBenchmark(gold,report.predictions.filter(p=>commonSet.has(p.id))).overall:null,summary:report.summary,performance:Array.isArray(report.details)?summarizePerformance(report):null}))};
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(resolve(process.argv[1])).href){
  const [inputPath,goldPath,outDir]=process.argv.slice(2);
