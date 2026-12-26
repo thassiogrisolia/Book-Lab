@@ -427,7 +427,8 @@ export function checkLateralEdges(frame,corners){
   const local=orderCorners(result.map(({x,y})=>({x:y,y:right?width-1-x:x})));
   if(!local)continue;
   const offset=(u,v)=>4*(u*width+(right?width-1-v:v));
-  const extended=checkUpperEdge({width:height,height:width,data},local,offset);
+  let extended=checkUpperEdge({width:height,height:width,data},local,offset);
+  if(!extended||extended===local)extended=traceEnd(local,offset,data,height,width);
   if(!extended||extended===local)continue;
   const dx=local[0].y-extended[0].y,dy=local[1].y-extended[1].y;
   const span=local[1].x-local[0].x;
@@ -674,4 +675,55 @@ function drawReference(ctx,points){
   ctx.fillStyle='#50caff';ctx.fill();ctx.strokeStyle='#102439';ctx.lineWidth=2;ctx.stroke();
  }
  ctx.restore();
+}
+
+// Secondary check for foiled or low-contrast end strips. Require support
+// at both rails, a continuous transverse boundary and a drop beyond it.
+function traceEnd(q,index,data,w,h){
+ const [a,b,c,d]=q,span=b.x-a.x;
+ const step=Math.max(1,Math.round(span/160));
+ const limit=Math.min(span*.29,a.y-4*step,b.y-4*step);
+ if(limit<8*step)return null;
+ function contrast(x,y,dx,dy){
+  const u=Math.round(x),v=Math.round(y);
+  if(u<dx||v<dy||u+dx>=w||v+dy>=h)return 0;
+  const p=index(u-dx,v-dy),r=index(u+dx,v+dy);
+  return Math.max(...[0,1,2].map(i=>Math.abs(data[p+i]-data[r+i])));
+ }
+ function rail(p,r){
+  const list=[];
+  const x=k=>p.x+k*(p.x-r.x)/(r.y-p.y);
+  const strength=k=>{
+   let best=0;
+   for(let i=-3;i<=3;i++)best=Math.max(best,contrast(x(k)+i*step,p.y-k,2*step,0));
+   return Math.min(1,best/35);
+  };
+  let sum=0;
+  for(let k=step;k<=limit;k+=step){
+   sum+=strength(k);
+   if(k<span*.055||k<6*step)continue;
+   const support=sum*step/k;
+   if(support<.66)continue;
+   const outside=(strength(k+3*step)+strength(k+5*step)+strength(k+7*step))/3;
+   list.push({x:x(k),y:p.y-k,k,support,drop:support-outside});
+  }
+  return list;
+ }
+ const left=rail(a,d),right=rail(b,c);
+ let best=0,result=null;
+ for(const l of left)for(const r of right){
+  if(l.x<1||r.x>=w-1||Math.abs(l.k-r.k)>span*.18||l.drop+r.drop<.35)continue;
+  let hits=0,total=0;
+  for(let i=1;i<40;i++){
+   const t=i/40,x=l.x+t*(r.x-l.x),y=l.y+t*(r.y-l.y);
+   const v=contrast(x,y,0,2*step);
+   if(v>=19)hits++;
+   total+=Math.min(65,v);
+  }
+  const score=total/2535+.2*(l.drop+r.drop);
+  if(hits>=28&&score>best&&score>.65){
+   best=score;result=[{x:l.x,y:l.y},{x:r.x,y:r.y},c,d];
+  }
+ }
+ return result;
 }
