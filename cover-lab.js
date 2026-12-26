@@ -115,10 +115,12 @@ export function startLab(){
 
 // Local proposal only. Fit four long edges across the central scanlines.
 // A missing edge, clipped corner or competing frame requires manual input.
-export function detectCoverCorners(frame){
+export function detectCoverCorners(frame,diagnostic={}){
  const {width:w,height:h,data}=frame;
  if(!Number.isInteger(w)||!Number.isInteger(h)||Math.min(w,h)<96||data?.length!==w*h*4)return null;
- const corners=initialCorners(frame);
+ const initial=initialCorners(frame);
+ diagnostic.secondary=!initial;
+ const corners=initial??outlineProposal(frame);
  return corners?checkUpperEdge(frame,corners):null;
 }
 function initialCorners(frame){
@@ -328,13 +330,14 @@ async function runBatch(input){
      ctx.drawImage(img,0,0,canvas.width,canvas.height);
     }finally{img.close();}
     const {width:w,height:h}=canvas,frame=ctx.getImageData(0,0,w,h);
-    const points=detectCoverCorners(frame);
+    const diagnostic={};
+    const points=detectCoverCorners(frame,diagnostic);
     result=JSON.stringify(points);
     if(!repeat){
      const preview=thumb.getContext('2d');
      thumb.width=360;thumb.height=Math.round(360*h/w);
      preview.drawImage(canvas,0,0,thumb.width,thumb.height);
-     label.textContent=(index+1)+' · '+(points?'Sugestão':'Contorno incerto');
+     label.textContent=(index+1)+' · '+(points?(diagnostic.secondary?'Contorno global':'Sugestão'):'Contorno incerto');
      if(points){
       proposed++;
       preview.beginPath();
@@ -398,4 +401,95 @@ export function checkUpperEdge({width:w,height:h,data},q){
  }
  if(!out)return Math.min(left,right)>height*.04?null:q;
  return orderCorners(out);
+}
+
+// Search whole sides together when central scanlines are obscured by artwork.
+// Score directional transitions over the actual segment between intersections.
+export function outlineProposal({width,height,data}){
+ const step=Math.max(1,Math.ceil(Math.max(width,height)/360));
+ const w=Math.floor(width/step),h=Math.floor(height/step);
+ if(Math.min(w,h)<64)return null;
+ const pixel=new Float32Array(w*h*3);
+ for(let y=0;y<h;y++)for(let x=0;x<w;x++){
+  const k=(y*w+x)*3;
+  for(let j=0;j<step;j++)for(let i=0;i<step;i++){
+   const pos=((y*step+j)*width+x*step+i)*4;
+   for(let c=0;c<3;c++)pixel[k+c]+=data[pos+c]/(step*step);
+  }
+ }
+ const candidates=[];
+ for(const vertical of [true,false]){
+  const size=vertical?w:h,span=vertical?h:w;
+  const gradient=new Float32Array(w*h);
+  const across=vertical?3:3*w,along=vertical?3*w:3;
+  for(let t=1;t<span-1;t++)for(let x=1;x<size-1;x++){
+   const p=x*across+t*along;
+   let edge=0;
+   for(let c=p;c<p+3;c++){
+    const diff=Math.abs(pixel[c-across]-pixel[c+across]);
+    const noise=Math.abs(pixel[c-along]-pixel[c+along]);
+    edge=Math.max(edge,diff-.55*noise);
+   }
+   gradient[t*size+x]=Math.min(1,Math.max(0,(edge-10)/42));
+  }
+  const response=(m,b,t)=>{
+   const x=Math.round(m*(t-span/2)+b);
+   if(x<2||x>=size-2)return 0;
+   const i=t*size+x;
+   return Math.max(gradient[i],.83*gradient[i-1],.83*gradient[i+1]);
+  };
+  for(const end of [false,true]){
+   const lines=[];
+   for(let k=-24;k<=24;k++){
+    const m=k/100;
+    for(let u=3;u<size*.37;u++){
+     const b=end?size-u:u;
+     let total=0;
+     for(let t=2;t<span-2;t+=2)total+=response(m,b,t);
+     if(total>span*.09)lines.push({m,b,offset:b-m*span/2,total,response});
+    }
+   }
+   lines.sort((a,b)=>b.total-a.total);
+   const distinct=[];
+   for(const line of lines){
+    if(distinct.every(l=>Math.abs(l.b-line.b)>size*.025))distinct.push(line);
+    if(distinct.length===5)break;
+   }
+   if(!distinct.length)return null;
+   candidates.push(distinct);
+  }
+ }
+ const cross=(v,u)=>{
+  const x=(v.offset+v.m*u.offset)/(1-v.m*u.m);
+  return {x,y:u.m*x+u.offset};
+ };
+ function support(line,start,stop){
+  let sum=0,first=0,last=0;
+  for(let i=0;i<40;i++){
+   const r=line.response(line.m,line.b,Math.round(start+(stop-start)*(i+.5)/40));
+   sum+=r;if(i<8)first+=r;if(i>=32)last+=r;
+  }
+  if(first<1.4||last<1.4)return 0;
+  return sum/40;
+ }
+ const options=[];
+ for(const l of candidates[0])for(const r of candidates[1])
+ for(const t of candidates[2])for(const b of candidates[3]){
+  if(Math.abs(l.m-r.m)>.2||Math.abs(t.m-b.m)>.2)continue;
+  const a=cross(l,t),d=cross(l,b),e=cross(r,t),f=cross(r,b);
+  const q=[a,e,f,d];
+  if(q.some(p=>p.x<2||p.y<2||p.x>=w-2||p.y>=h-2))continue;
+  const dx=(e.x+f.x-a.x-d.x)/2,dy=(d.y+f.y-a.y-e.y)/2;
+  const area=dx*dy/(w*h),ratio=Math.min(dx,dy)/Math.max(dx,dy);
+  if(area<.23||area>.93||ratio<.45||ratio>.94)continue;
+  const scores=[support(l,a.y,d.y),support(r,e.y,f.y),support(t,a.x,e.x),support(b,d.x,f.x)];
+  const weak=Math.min(...scores),avg=scores.reduce((s,x)=>s+x)/4;
+  if(weak<.33||avg<.56)continue;
+  options.push({q,avg,score:avg+.25*weak+.24*area});
+ }
+ options.sort((a,b)=>b.score-a.score);
+ const top=options[0];
+ if(top&&options.some(o=>o.avg>=top.avg*.9&&o.q.every((p,i)=>Math.hypot(p.x-top.q[i].x,p.y-top.q[i].y)>.055*Math.min(w,h))))return null;
+ if(!top||options.some(o=>o.score>top.score-.035&&o.q.some((p,i)=>Math.hypot(p.x-top.q[i].x,p.y-top.q[i].y)>.05*Math.min(w,h))))return null;
+ return orderCorners(top.q.map(p=>({x:(p.x+.5)*step-.5,y:(p.y+.5)*step-.5})));
 }
