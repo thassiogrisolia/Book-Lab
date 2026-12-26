@@ -119,9 +119,39 @@ export function detectCoverCorners(frame,diagnostic={}){
  const {width:w,height:h,data}=frame;
  if(!Number.isInteger(w)||!Number.isInteger(h)||Math.min(w,h)<96||data?.length!==w*h*4)return null;
  const initial=initialCorners(frame);
- diagnostic.secondary=!initial;
- const corners=initial??outlineProposal(frame);
- return corners?checkUpperEdge(frame,corners):null;
+ const global=outlineProposal(frame);
+ const primary=initial&&checkUpperEdge(frame,initial);
+ diagnostic.method=primary?'Sugestão':'Contorno global';
+ if(primary&&global){
+  const chosen=compareOutlines(primary,global);
+  if(!chosen){diagnostic.method='Revisar limites';diagnostic.options=[primary,global];}
+  else if(chosen===global)diagnostic.method='Borda ampliada';
+  return chosen;
+ }
+ if(primary)return primary;
+ if(global)return checkUpperEdge(frame,global);
+ if(initial)return null;
+ const color=outlineProposal(frame,true);
+ if(color)diagnostic.method='Cor · conferir';
+ return color?checkUpperEdge(frame,color):null;
+}
+
+// Permit a small outward correction on one side only. Different frames
+// and large extensions need review, especially for overlapping books.
+export function compareOutlines(primary,other){
+ const distance=(p,q)=>Math.hypot(p.x-q.x,p.y-q.y);
+ const shifts=primary.map((p,i)=>{
+  const q=primary[(i+1)%4],length=distance(p,q);
+  const depth=(distance(p,primary[(i+3)%4])+distance(q,primary[(i+2)%4]))/2;
+  return [other[i],other[(i+1)%4]].map(r=>((q.y-p.y)*(r.x-p.x)-(q.x-p.x)*(r.y-p.y))/(length*depth));
+ });
+ if(shifts.flat().every(x=>Math.abs(x)<.03))return primary;
+ for(let i=0;i<4;i++){
+  const [a,b]=shifts[i];
+  if(Math.min(a,b)<.024||Math.max(a,b)>.145||Math.abs(a-b)>.055)continue;
+  if(shifts.every((pair,j)=>j===i||pair.every(x=>Math.abs(x)<.025)))return other;
+ }
+ return null;
 }
 function initialCorners(frame){
  const {width:w,height:h}=frame;
@@ -309,7 +339,7 @@ async function runBatch(input){
  if(!files.length)return;
  input.disabled=true;grid.replaceChildren();
  const records=[];
- let proposed=0,errors=0,changed=0;
+ let proposed=0,review=0,errors=0,changed=0;
  try{
   // Reload the first file last to check for cross-image state changes.
   for(const [index,file] of [...files,files[0]].entries()){
@@ -337,13 +367,13 @@ async function runBatch(input){
      const preview=thumb.getContext('2d');
      thumb.width=360;thumb.height=Math.round(360*h/w);
      preview.drawImage(canvas,0,0,thumb.width,thumb.height);
-     label.textContent=(index+1)+' · '+(points?(diagnostic.secondary?'Contorno global':'Sugestão'):'Contorno incerto');
-     if(points){
-      proposed++;
+     label.textContent=(index+1)+' · '+(points||diagnostic.options?diagnostic.method:'Contorno incerto');
+     if(points)proposed++;else if(diagnostic.options)review++;
+     for(const outline of (points?[points]:diagnostic.options||[])){
       preview.beginPath();
-      for(const p of points)preview.lineTo(p.x*thumb.width/w,p.y*thumb.height/h);
+      for(const p of outline)preview.lineTo(p.x*thumb.width/w,p.y*thumb.height/h);
       preview.closePath();preview.strokeStyle='#111';preview.lineWidth=5;preview.stroke();
-      preview.strokeStyle='#00ffbd';preview.lineWidth=2;preview.stroke();
+      preview.strokeStyle=points?'#00ffbd':outline===diagnostic.options[0]?'#ffbf36':'#fb70ff';preview.lineWidth=2;preview.stroke();
      }
     }
     canvas.width=0;
@@ -351,7 +381,7 @@ async function runBatch(input){
    if(repeat)changed=result==='error'||records[0]==='error'?'inconclusiva':result===records[0]?'igual':'diferente';
    else records.push(result);
   }
-  summary.textContent=proposed+'/'+files.length+' sugestões · '+errors+' erros · Repetição da primeira foto: '+changed;
+  summary.textContent=proposed+'/'+files.length+' sugestões · '+review+' divergências · '+(files.length-proposed-errors-review)+' incertos · '+errors+' erros · Repetição da primeira foto: '+changed;
  }finally{input.disabled=false;input.value='';}
 }
 
@@ -405,7 +435,7 @@ export function checkUpperEdge({width:w,height:h,data},q){
 
 // Search whole sides together when central scanlines are obscured by artwork.
 // Score directional transitions over the actual segment between intersections.
-export function outlineProposal({width,height,data}){
+export function outlineProposal({width,height,data},colorOnly=false){
  const step=Math.max(1,Math.ceil(Math.max(width,height)/360));
  const w=Math.floor(width/step),h=Math.floor(height/step);
  if(Math.min(w,h)<64)return null;
@@ -416,6 +446,15 @@ export function outlineProposal({width,height,data}){
    const pos=((y*step+j)*width+x*step+i)*4;
    for(let c=0;c<3;c++)pixel[k+c]+=data[pos+c]/(step*step);
   }
+ }
+ if(colorOnly){
+  let saturated=0;
+  for(let k=0;k<pixel.length;k+=3){
+   const range=Math.max(pixel[k],pixel[k+1],pixel[k+2])-Math.min(pixel[k],pixel[k+1],pixel[k+2]);
+   if(range>70)saturated++;
+   pixel[k]=pixel[k+1]=pixel[k+2]=Math.min(255,range*2);
+  }
+  if(saturated<w*h*.12)return null;
  }
  const candidates=[];
  for(const vertical of [true,false]){
