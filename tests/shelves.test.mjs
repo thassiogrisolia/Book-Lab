@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {buildLibraryRoom,planSpineHall,planAuthorGallery,planThematicGallery,packGalleryRows,spineWidth,bookWing,spineQuantity,spineShape,spineTone} from '../shelves.js';
+import {buildLibraryRoom,planSpineHall,planAuthorGallery,planThematicGallery,packGalleryRows,spineWidth,bookWing,galleryCabinetIdentity,galleryCollection,indexGalleryRepeats,spineQuantity,spineShape,spineTone} from '../shelves.js';
 
 const make=(id,author='Autor',series='Série',volume='1',quantity=1)=>({id,work:{title:'Livro '+id,authors:[author],collection:series,volume},ownership:{quantity},edition:{dimensions:{heightCm:24,thicknessCm:2}}});
 
@@ -87,4 +87,32 @@ test('Alas temáticas separam universos e mantêm autores completos',()=>{
   const placed=new Set();
   for(const c of gallery.cabinets)for(const name of c.authors){assert.ok(!placed.has(name));placed.add(name);}
   assert.equal(gallery.cabinets.flatMap(c=>c.bays.flat(2)).filter(x=>x.type==='book').length,7);
+});
+
+
+test('Nome da estante deriva de uma coleção real, e não de numeração genérica',()=>{
+  const b=make('1','J. K. Rowling','Harry Potter','6',2);b.work.title='Harry Potter e o Enigma do Príncipe';
+  const gallery=planThematicGallery(buildLibraryRoom([b],[b],[],'curated'));
+  const c=gallery.cabinets[0],identity=galleryCabinetIdentity(c,'Fantasia');
+  assert.equal(identity.name,'Harry Potter');
+  assert.deepEqual(identity.collections,['Harry Potter']);
+  assert.equal(galleryCollection(c.items[0]),'Harry Potter');
+});
+test('Repetidos incluem fichas diferentes e quantidade por ficha, sem fundir volumes distintos',()=>{
+  const hp1=make('a','J. K. Rowling','Harry Potter','6',1);hp1.work.title='Harry Potter e o Enigma do Príncipe';
+  const hp2=make('b','J.K. Rowling','','6',1);hp2.work.title='O Enigma do Principe';
+  const hp3=make('c','J. K. Rowling','Harry Potter','7',1);hp3.work.title='Harry Potter e as Relíquias da Morte';
+  const other=make('d','Outro Autor','Outra','2',2);other.work.title='Outra obra';
+  const v1=make('v1','Autor','Revista','1');v1.work.title='Revista';
+  const v2=make('v2','Autor','Revista','2');v2.work.title='Revista';
+  const books=[hp1,hp2,hp3,other,v1,v2],before=JSON.stringify(books);
+  const index=indexGalleryRepeats(books);
+  assert.equal(index.groups.length,2);
+  assert.equal(index.byId.get('a').total,2);
+  assert.equal(index.byId.get('b').offset,1);
+  assert.equal(index.byId.get('d').total,2);
+  assert.equal(index.byId.has('v1'),false);
+  assert.equal(index.byId.has('v2'),false);
+  assert.equal(index.byId.has('c'),false);
+  assert.equal(JSON.stringify(books),before);
 });

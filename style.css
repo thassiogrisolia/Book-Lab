@@ -471,3 +471,17 @@ select { width: 100%; min-height: 44px; padding: 10px 27px 10px 12px; border: 1p
 .gallery-row .arcane-segment{flex:none}
 .gallery-row .arcane-spine .spine-title{max-width:100%}
 @media(max-width:800px){.arcane-gallery.room-scene{--bay-width:326px;gap:17px;padding-top:12px}.gallery-wing-header{padding:7px 12px;gap:8px;left:8px}.gallery-wing-header p{display:none}.gallery-wing+.gallery-wing{padding-left:12px}}
+
+
+/* Cabinet names, collection plaques and separately numbered physical copies. */
+.gallery-cabinet-header{min-height:91px;height:91px;gap:3px;padding:8px 9px 10px;overflow:hidden}
+.gallery-cabinet-header h2{font-size:16px;line-height:1.15;max-width:min(var(--bay-width),300px);display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;overflow-wrap:anywhere}
+.gallery-cabinet-header p{margin-top:0}
+.gallery-cabinet-collections{max-width:290px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:10px!important;color:#f5d8a1!important}
+.gallery-cabinet-count{font-size:10px!important;color:#d4b483!important}
+.gallery-row .arcane-repeat{border-color:#d8a74de0;box-shadow:inset 2px 0 2px #ffffff24,inset -2px 0 4px #0c0807a0,0 0 4px #cc9f4166}
+.gallery-row .arcane-repeat .spine-volume{color:#352009;background:#e8c47d;border-radius:1px;padding:1px 2px;font-size:8px;font-weight:700;min-width:12px;max-width:100%;overflow:hidden}
+.gallery-row .arcane-repeat-pending:not(.arcane-repeat){border-bottom:2px dashed #e3b76d}
+.gallery-row .arcane-repeat.repeat-located{outline:2px solid #ffe19a;outline-offset:1px;z-index:2;filter:brightness(1.25);transform:translateY(-5px);box-shadow:0 0 12px #ffca5966}
+.room-controls .room-repeat-choice{min-width:160px;flex:1 1 237px}
+@media(prefers-reduced-motion:reduce){.gallery-row .arcane-repeat.repeat-located{transform:none}}

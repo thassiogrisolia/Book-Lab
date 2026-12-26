@@ -264,7 +264,9 @@ export function spineWidth(book) {
   return {px:28,basis:'Espessura ilustrativa provisória'};
 }
 const entryWidth=item=>item.type==='book'?spineWidth(item.book).px:27;
-const spacing=(a,b)=>a.room===b.room?1:3;
+export const galleryCollection=item=>text(item.collection||item.book?.work?.universe);
+export const gallerySegmentKey=item=>JSON.stringify([item.room,galleryCollection(item)]);
+const spacing=(a,b)=>gallerySegmentKey(a)===gallerySegmentKey(b)?1:3;
 /** Fill by measured/estimated width instead of a fixed item count.
  * Closed rows stretch proportionally, preserving relative thicknesses. */
 export function packGalleryRows(items=[], width=300) {
@@ -335,4 +337,77 @@ export function planThematicGallery(rooms=[],width=300,levels=4) {
     optionalCabinets.push({authors:['Expansões opcionais'],items,bays:[rows],books:0,gaps:items.length});
   }
   return {wings:activeWings,cabinets,optionalCabinets,total:cabinets.reduce((sum,c)=>sum+c.books,0),levels};
+}
+
+
+/** Descriptive cabinet name and real collection labels, never inventing a saga. */
+export function galleryCabinetIdentity(cabinet,wing='Estante'){
+  const entries=new Map();
+  for(const item of cabinet.items||[]){
+    if(item.type!=='book')continue;
+    const name=galleryCollection(item);
+    if(!name)continue;
+    const key=norm(name);
+    const info=entries.get(key)||{name,count:0};info.count++;entries.set(key,info);
+  }
+  const collections=[...entries.values()].sort((a,b)=>b.count-a.count||cmp(a.name,b.name)).map(x=>x.name);
+  const authors=(cabinet.authors||[]).filter(Boolean);
+  const principal=entries.size?[...entries.values()].sort((a,b)=>b.count-a.count||cmp(a.name,b.name))[0]:null;
+  let name;
+  if(principal&&principal.count>=(cabinet.books||1)*.65)name=principal.name;
+  else if(authors.length===1)name=authors[0];
+  else if(collections.length>=2)name=collections.slice(0,2).join(' · ');
+  else if(collections.length===1)name=collections[0]+' e outras obras';
+  else name=authors.slice(0,2).join(' · ')||wing;
+  if(!collections.length&&authors.length>2)name+=' e outros autores';
+  return {name,collections,authors};
+}
+const workToken=value=>norm(value).replace(/[^\p{L}\p{N}]+/gu,' ').trim();
+function repeatBase(book){
+  let t=workToken(title(book));const a=workToken(author(book)),series=workToken(collection(book)||work(book).universe);
+  const who=a.replace(/\s+/g,'');
+  if(!t||/^(titulo a confirmar|titulo nao identificado|sem titulo|desconhecido)$/.test(t)||!who){
+    return 'record:'+text(book.id||book.codigo);
+  }
+  if(series&&t.startsWith(series+' '))t=t.slice(series.length).trim().replace(/^(e|and)\s+/,'');
+  // Common title abbreviation when the author is explicitly Rowling.
+  if(/rowling/.test(who))t=t.replace(/^(?:harry potter|hp) e\s+/,'');
+  return who+'|'+t;
+}
+
+/** Index physical quantities plus separate records of the same work.
+ * A repetition is not a declaration that editions or physical copies have
+ * been reconciled: the existing inventory workflow remains authoritative. */
+export function indexGalleryRepeats(books=[]){
+  const buckets=new Map(),byId=new Map(),groups=[];
+  for(const b of books){
+    const id=text(b.id||b.codigo);if(!id)continue;
+    const key=repeatBase(b);
+    if(!buckets.has(key))buckets.set(key,[]);
+    if(!buckets.get(key).some(x=>text(x.id||x.codigo)===id))buckets.get(key).push(b);
+  }
+  for(const [base,rows] of buckets){
+    const knownVolumes=[...new Set(rows.map(recordVolume).filter(v=>v!==null))];
+    const partitions=new Map();
+    for(const b of rows){
+      const key=knownVolumes.length>1?String(recordVolume(b)??'unknown'):'all';
+      if(!partitions.has(key))partitions.set(key,[]);
+      partitions.get(key).push(b);
+    }
+    for(const [part,items] of partitions){
+      const ordered=items.slice().sort((a,b)=>cmp(a.id||a.codigo,b.id||b.codigo));
+      const total=ordered.reduce((sum,b)=>sum+spineQuantity(b),0);
+      if(total<2)continue;
+      const key=base+'|'+part;
+      const group={key,title:title(ordered[0])||'Título a conferir',author:author(ordered[0]),total,records:ordered.length,ids:ordered.map(b=>text(b.id||b.codigo))};
+      let offset=0;
+      for(const b of ordered){
+        byId.set(text(b.id||b.codigo),{...group,offset});
+        offset+=spineQuantity(b);
+      }
+      groups.push(group);
+    }
+  }
+  groups.sort((a,b)=>cmp(a.title,b.title)||cmp(a.author,b.author));
+  return {groups,byId};
 }
