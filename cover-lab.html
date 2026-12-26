@@ -6,7 +6,10 @@ body{background:#111724;color:#edf3ff;font:16px/1.5 system-ui;margin:4vw auto;pa
 </style>
 <small>BOOK LAB / BIE COVER</small><h1>Revisão de capas</h1>
 <p>Prévia local sem envio ou alteração do acervo. Use uma arte já recriada. Imagens acima de 2400 px no lado maior serão reduzidas.</p>
-<main><section><h2>1 · Foto privada</h2><input id="source" aria-label="Foto" type="file" accept="image/*"><div><canvas id="photo" width="0"></canvas><span id="marks"></span></div></section>
+<details><summary style="cursor:pointer;color:#8de1d6;padding:12px">Testar várias capas</summary>
+<label>Selecione as fotos juntas. O teste repete a primeira ao final e não altera o acervo.
+<input id="batch" type="file" accept="image/*" multiple></label><p id="summary" role="status"></p>
+<main id="grid" style="grid-template-columns:repeat(auto-fit,minmax(min(210px,100%),1fr))"></main></details><main><section><h2>1 · Foto privada</h2><input id="source" aria-label="Foto" type="file" accept="image/*"><div><canvas id="photo" width="0"></canvas><span id="marks"></span></div></section>
 <section><h2>2 · Referência</h2><p>Confira o recorte automático. Se faltar ou estiver errado, marque os quatro cantos na foto.</p><canvas id="crop" width="0"></canvas></section>
 <section><h2>3 · Recriação</h2><input id="drawing" aria-label="Arte recriada" type="file" accept="image/*"><div><canvas id="art" width="0"></canvas></div></section></main>
 <p id="status" role="status">Escolha a foto do exemplar.</p><p id="metrics"></p>
