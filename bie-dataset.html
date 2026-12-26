@@ -1,0 +1,9 @@
+<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>BIE Gold / Dataset</title>
+<style>
+:root{color-scheme:dark;font-family:system-ui,sans-serif;background:#131b19;color:#e5efe8}main{max-width:850px;margin:24px auto;padding:16px}h1{font-size:clamp(1.6rem,4vw,2.3rem)}p{color:#b7c8c0;line-height:1.5}.panel{border:1px solid #355247;border-radius:14px;padding:20px;background:#1b2924;margin-top:14px}
+label{display:block;margin:12px 0 6px;font-weight:650}input{max-width:100%;padding:10px;border:1px solid #537264;border-radius:8px;background:#14251e;color:inherit}
+.actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:20px}button{background:#1d7450;color:#fff;border:1px solid #469e73;border-radius:8px;padding:10px 14px;font:inherit;cursor:pointer}button:disabled{opacity:.5;cursor:default}.secondary{background:#253b32}.ok{color:#62dca0}.warn{color:#f2c779}pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#101c17;padding:12px;border-radius:9px}#outputs:empty{display:none}
+</style></head><body><main><h1>BIE Gold / Dataset</h1><p>Prepare referências verificadas e separe calibração de avaliação. Os arquivos ficam no navegador e não são enviados.</p>
+<section class="panel"><label for="dataset">Dataset de pesquisa (JSON)</label><input id="dataset" type="file" accept=".json,application/json"><label for="gold">Gold de referência (JSON)</label><input id="gold" type="file" accept=".json,application/json">
+<label for="seed">Semente da divisão entre grupos</label><input id="seed" value="bie-1" maxlength="80"><div class="actions"><button id="audit">Auditar</button><button id="draft" class="secondary">Criar Gold vazio</button><button id="split">Separar calibração e avaliação</button></div></section>
+<p id="status" role="status"></p><section id="outputs" class="panel"></section></main><script type="module" src="./bie-dataset-ui.js"></script></body></html>
