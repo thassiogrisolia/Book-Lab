@@ -21,7 +21,9 @@ test('only an unambiguous ISBN and identity is preselected; copies are never col
 test('fill empty fields, retain differences, covers, count and approval',()=>{
   const result=applyHistorical(row,b);
   assert.equal(result.book.edition.pages,'200');assert.equal(result.book.edition.publisher,'Outra editora');
-  assert.equal(result.book.ownership.quantity,2);assert.deepEqual(result.book.media,b.media);
+  assert.equal(result.book.ownership.quantity,2);
+  // The historical reconciliation clones through JSON; absent and undefined properties serialize identically.
+  assert.deepEqual(result.book.media,JSON.parse(JSON.stringify(b.media)));
   assert.equal(result.book.workflow.approval,'Aprovado');assert.ok(result.book.workflow.userEdits.includes('edition.pages'));
   assert.equal(reconcilePlan([row],[result.book,{...b,id:'B2'}])[0].selected,'B1');
   assert.ok(result.conflicts.some(x=>x.field==='edition.publisher'));
