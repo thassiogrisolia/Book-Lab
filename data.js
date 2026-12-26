@@ -588,9 +588,10 @@ export function planConfirmedCorrections(books=[],patch){
       }
     }
     correctionSet(draft,op.changes);
-    const updated=normalizeBook(draft),paths=Object.keys(op.changes).filter(path=>!prior||JSON.stringify(path.split('.').reduce((node,k)=>node?.[k],prior))!==JSON.stringify(path.split('.').reduce((node,k)=>node?.[k],updated)));
+    const updated=normalizeBook(draft),requestedPaths=Object.keys(op.changes),alreadyConfirmed=new Set(arr(prior?.workflow?.userEdits));
+    const paths=requestedPaths.filter(path=>!prior||!alreadyConfirmed.has(path)||JSON.stringify(path.split('.').reduce((node,k)=>node?.[k],prior))!==JSON.stringify(path.split('.').reduce((node,k)=>node?.[k],updated)));
     if(created||paths.length){
-      updated.workflow.userEdits=cleanStrings([...arr(prior?.workflow?.userEdits),...paths,...(created?['work.title','work.authors','ownership.quantity','workflow.notes']:[])]);
+      updated.workflow.userEdits=cleanStrings([...arr(prior?.workflow?.userEdits),...requestedPaths,...(created?['work.title','work.authors','ownership.quantity','workflow.notes']:[])]);
       updated.workflow.updatedAt=new Date().toISOString();
       if(created)result.push(updated);else result[index]=updated;
     }

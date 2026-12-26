@@ -33,3 +33,12 @@ test('Correção não cria livro duplicado e recusa título incompatível, campo
   assert.throws(()=>planConfirmedCorrections([b],set));
   b.workflow.trashedAt='2026-01-01';assert.throws(()=>planConfirmedCorrections([b],ensure));
 });
+
+test('Uma correção já correta também é registrada como confirmação explícita',()=>{
+  const b=make('r1','Romance');
+  const patch={format:'book-lab-corrections-v1',operations:[{op:'set',id:'r1',expectTitle:'Romance',changes:{'ownership.status':'Emprestado'}}]};
+  const plan=planConfirmedCorrections([b],patch);
+  assert.equal(plan.changed,1);
+  assert.ok(plan.books[0].workflow.userEdits.includes('ownership.status'));
+  assert.equal(planConfirmedCorrections(plan.books,patch).changed,0);
+});
