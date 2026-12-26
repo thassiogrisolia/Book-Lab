@@ -160,6 +160,57 @@ export function detectCoverCorners({width:w,height:h,data}){
   const x=(v.intercept+v.slope*u.intercept)/(1-v.slope*u.slope);
   return {x,y:u.slope*x+u.intercept};
  }
+ // Check the full upper edge against the colour just inside the cover.
+ // Ignore neutral or multicoloured edges without consistent evidence.
+ function refineTop(){
+  const left=cross(l,t),right=cross(r,t),samples=[];
+  const depth=Math.round(h*.08),gap=Math.max(1,Math.round(h*.004));
+  function chroma(x,y){
+   const j=4*(Math.round(y)*w+Math.round(x));
+   return [data[j]-data[j+1],data[j+2]-data[j+1]];
+  }
+  for(let i=0;i<61;i++){
+   const x=left.x+(right.x-left.x)*(.045+.91*i/60),y=t.intercept+t.slope*x;
+   if(x<0||x>w-1||y<0||y+depth>=h-1)return;
+   samples.push({x,y,c:chroma(x,y+depth)});
+  }
+  const med=k=>samples.map(p=>p.c[k]).sort((a,b)=>a-b)[30];
+  const a=med(0),b=med(1),norm=Math.hypot(a,b);
+  if(norm<38)return;
+  const signal=c=>(c[0]*a+c[1]*b)/norm;
+  const edges=[];
+  for(const {x,y,c} of samples){
+   if(signal(c)<norm*.6)continue;
+   // Follow the coloured surface outwards to its first sustained boundary.
+   for(let j=depth-2*gap;j>=-depth/2;j--){
+    const v=Math.round(y+j);
+    if(v<2*gap)break;
+    if(signal(chroma(x,v+gap))>norm*.52&&signal(chroma(x,v-gap))<norm*.34&&signal(chroma(x,v-2*gap))<norm*.4){
+     edges.push({x,y:v});break;
+    }
+   }
+  }
+  const tolerance=Math.max(2,h*.006);
+  let best=[];
+  for(const p of edges)for(const q of edges){
+   if(q.x-p.x<(right.x-left.x)*.45)continue;
+   const m=(q.y-p.y)/(q.x-p.x);
+   if(Math.abs(m-t.slope)>.18)continue;
+   const hits=edges.filter(e=>Math.abs(e.y-p.y-m*(e.x-p.x))<=tolerance);
+   if(hits.length>best.length)best=hits;
+  }
+  if(best.length<34||best[0].x>samples[10].x||best.at(-1).x<samples[50].x)return;
+  const avg=k=>best.reduce((s,p)=>s+p[k],0)/best.length;
+  const x=avg('x'),y=avg('y');
+  const slope=best.reduce((s,p)=>s+(p.x-x)*(p.y-y),0)/best.reduce((s,p)=>s+(p.x-x)**2,0);
+  const intercept=y-slope*x;
+  const shifts=[left,right].map(p=>slope*p.x+intercept-p.y);
+  // Only correct a wedge of background, never trim a parallel printed band.
+  if(Math.min(...shifts)<-tolerance*2||Math.min(...shifts)>2*tolerance||
+     Math.max(...shifts)>depth||Math.max(...shifts)<2*tolerance)return;
+  t.slope=slope;t.intercept=intercept;
+ }
+ refineTop();
  const points=[cross(l,t),cross(r,t),cross(r,b),cross(l,b)];
  if(points.some(p=>p.x<1||p.y<1||p.x>=w-1||p.y>=h-1))return null;
  const area=points.reduce((s,p,i)=>{const q=points[(i+1)%4];return s+p.x*q.y-p.y*q.x;},0)/2;
