@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {cornerError,validMarks,compareOutlines,outlineProposal,checkUpperEdge,contrastCorners,detectCoverCorners,rectifyPixels,reviewPair} from '../cover-lab.js';
+import {restoreMarks,markLabel,cornerError,validMarks,compareOutlines,outlineProposal,checkUpperEdge,contrastCorners,detectCoverCorners,rectifyPixels,reviewPair} from '../cover-lab.js';
 const data=Uint8ClampedArray.from({length:64*64*4},(_,i)=>i%4===0?(i/4)%64:i%4===1?Math.floor(i/256):255);
 const source={data,width:64,height:64};
 const q=[{x:10,y:5},{x:52,y:8},{x:58,y:60},{x:3,y:58}];
@@ -185,4 +185,19 @@ test('chromatic boundary distinguishes two equally saturated surfaces',()=>{
  const frame=scene((x,y)=>x>40&&x<255&&y>35&&y<360);
  for(let i=0;i<frame.data.length;i+=4)frame.data.set(frame.data[i]===190?[220,60,160,255]:[160,220,60,255],i);
  assert.ok(outlineProposal(frame,'hue'));
+});
+
+test('reopen a reference at preview and source sizes without changing saved coordinates',()=>{
+ const q=box(.1,.2,.8,.9);
+ const copy=restoreMarks(q,100,200);
+ assert.deepEqual(copy,box(10,40,80,180));
+ copy[0].x=0;
+ assert.deepEqual(restoreMarks(q,1000,2000),box(100,400,800,1800));
+ assert.equal(q[0].x,.1);
+ assert.equal(restoreMarks(undefined,100,100).length,0);
+});
+test('manual reference is visible even if automatic detection abstains',()=>{
+ assert.ok(markLabel('7',q,null).includes('Manual ✓'));
+ assert.ok(markLabel('7',q,0).includes('0.0%'));
+ assert.equal(markLabel('7',null,null),'7');
 });
