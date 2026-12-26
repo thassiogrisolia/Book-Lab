@@ -97,3 +97,23 @@ test('contrast fallback refuses clipped or competing light areas',()=>{
   assert.equal(contrastCorners(frame),null);
  }
 });
+
+function faintCover(){
+ const frame=scene((x,y)=>x>38&&x<260&&y>61&&y<354);
+ for(let i=0;i<frame.data.length;i+=4){
+  const v=frame.data[i]===190?148:170;
+  frame.data.set([v,v,v,255],i);
+ }
+ return frame;
+}
+test('second pass finds low contrast dark cover',()=>{
+ const q=detectCoverCorners(faintCover());
+ assert.ok(q);
+ assert.ok(Math.abs(q[0].x-39)<5&&Math.abs(q[2].y-353)<5);
+});
+test('consecutive uncertain photos do not disable the detector',()=>{
+ const first=detectCoverCorners(lightBook());
+ assert.ok(first);
+ for(let i=0;i<4;i++)assert.equal(detectCoverCorners(scene(()=>false)),null);
+ assert.equal(JSON.stringify(detectCoverCorners(lightBook())),JSON.stringify(first));
+});
