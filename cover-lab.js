@@ -35,6 +35,8 @@ export function reviewPair({bookId,referenceId,original,crop,art,checked}){
 }
 
 export function startLab(){
+ const batch=document.getElementById('batch');
+ if(batch)batch.onchange=()=>runBatch(batch);
  const el=id=>document.getElementById(id),photo=el('photo'),crop=el('crop'),art=el('art');
  const checks=[...document.querySelectorAll('input[type=checkbox]')];
  let points=[],ref='',revision=0;
@@ -117,6 +119,7 @@ export function detectCoverCorners(frame){
  const {width:w,height:h,data}=frame;
  if(!Number.isInteger(w)||!Number.isInteger(h)||Math.min(w,h)<96||data?.length!==w*h*4)return null;
  const edges=fitEdges(frame),surface=contrastCorners(frame);
+ if(!edges&&!surface)return fitEdges(frame,true);
  if(!edges||!surface)return edges??surface;
  // A parallel object beside the cover may steal an entire side.
  const near=surface.map((p,i)=>Math.hypot(p.x-edges[i].x,p.y-edges[i].y)<.035*Math.min(w,h));
@@ -124,7 +127,7 @@ export function detectCoverCorners(frame){
  if(near.some((ok,i)=>ok&&near[(i+1)%4]))return surface;
  return null;
 }
-function fitEdges({width:w,height:h,data}){
+function fitEdges({width:w,height:h,data},wide=false){
  if(!Number.isInteger(w)||!Number.isInteger(h)||Math.min(w,h)<96||data?.length!==w*h*4)return null;
  function side(vertical,reverse){
   const length=vertical?w:h,span=vertical?h:w;
@@ -136,14 +139,16 @@ function fitEdges({width:w,height:h,data}){
    const peaks=[];
    for(let j=step+1;j<length*.39;j+=step){
     const x=reverse?length-1-j:j;
-    const a=offset(x-step),b=offset(x+step);
+    const radius=wide?step*3:step;
+    if(j<=radius)continue;
+    const a=offset(x-radius),b=offset(x+radius);
     const strength=Math.max(...[0,1,2].map(k=>Math.abs(data[a+k]-data[b+k])));
-    if(strength>=28)peaks.push({x,strength});
+    if(strength>=(wide?18:28))peaks.push({x,strength});
    }
    const keep=[];
    for(const p of peaks.sort((a,b)=>b.strength-a.strength)){
     if(keep.every(q=>Math.abs(q.x-p.x)>tol))keep.push(p);
-    if(keep.length===5)break;
+    if(keep.length===(wide?12:5))break;
    }
    lines.push({t,keep});
   }
@@ -155,10 +160,23 @@ function fitEdges({width:w,height:h,data}){
     const intercept=a.x-slope*lines[i].t;
     let score=0,hits=0;
     for(const row of lines){
-     const peak=row.keep.find(p=>Math.abs(p.x-(slope*row.t+intercept))<=tol);
+     const predicted=slope*row.t+intercept;
+     let peak;
+     if(wide){
+      let weight=0;
+      for(const p of row.keep){
+       const distance=Math.abs(p.x-predicted);
+       if(distance>tol)continue;
+       const value=(1+Math.min(p.strength,120)/240)*(1-.65*distance/tol);
+       if(value>weight)weight=value;
+      }
+      if(weight){hits++;score+=weight;}
+      continue;
+     }
+     peak=row.keep.find(p=>Math.abs(p.x-predicted)<=tol);
      if(peak){hits++;score+=1+Math.min(peak.strength,120)/240;}
     }
-    if(hits>=21)fits.push({slope,intercept,score,mid:slope*span/2+intercept});
+    if(wide?hits>=19&&score>=18:hits>=21)fits.push({slope,intercept,score,mid:slope*span/2+intercept});
    }
   }
   const best=fits.sort((a,b)=>b.score-a.score)[0];
@@ -277,4 +295,54 @@ export function contrastCorners({width,height,data}){
  const low=locate(bg+42),high=locate(bg+68);
  if(!low||!high||low.some((p,i)=>Math.hypot(p.x-high[i].x,p.y-high[i].y)>.022*Math.min(width,height)))return null;
  return low;
+}
+
+async function runBatch(input){
+ const files=Array.from(input.files),grid=document.getElementById('grid'),summary=document.getElementById('summary');
+ if(!files.length)return;
+ input.disabled=true;grid.replaceChildren();
+ const records=[];
+ let proposed=0,errors=0,changed=0;
+ try{
+  // Reload the first file last to check for cross-image state changes.
+  for(const [index,file] of [...files,files[0]].entries()){
+   const repeat=index===files.length;
+   summary.textContent=repeat?'Repetindo a primeira foto…':'Analisando '+(index+1)+' de '+files.length;
+   await new Promise(done=>setTimeout(done,0));
+   const label=document.createElement('p'),thumb=document.createElement('canvas');
+   if(!repeat){
+    const box=document.createElement('section');box.append(label,thumb);grid.append(box);
+   }
+   let result;
+   try{
+    const img=await createImageBitmap(file);
+    const canvas=document.createElement('canvas'),ctx=canvas.getContext('2d',{willReadFrequently:true});
+    try{
+     const scale=Math.min(1,2400/Math.max(img.width,img.height));
+     canvas.width=Math.round(img.width*scale);canvas.height=Math.round(img.height*scale);
+     ctx.drawImage(img,0,0,canvas.width,canvas.height);
+    }finally{img.close();}
+    const {width:w,height:h}=canvas,frame=ctx.getImageData(0,0,w,h);
+    const points=detectCoverCorners(frame);
+    result=JSON.stringify(points);
+    if(!repeat){
+     const preview=thumb.getContext('2d');
+     thumb.width=360;thumb.height=Math.round(360*h/w);
+     preview.drawImage(canvas,0,0,thumb.width,thumb.height);
+     label.textContent=(index+1)+' · '+(points?'Sugestão':'Contorno incerto');
+     if(points){
+      proposed++;
+      preview.beginPath();
+      for(const p of points)preview.lineTo(p.x*thumb.width/w,p.y*thumb.height/h);
+      preview.closePath();preview.strokeStyle='#111';preview.lineWidth=5;preview.stroke();
+      preview.strokeStyle='#00ffbd';preview.lineWidth=2;preview.stroke();
+     }
+    }
+    canvas.width=0;
+   }catch{result='error';if(!repeat){errors++;label.textContent=(index+1)+' · Erro de processamento';thumb.width=0;}}
+   if(repeat)changed=result==='error'||records[0]==='error'?'inconclusiva':result===records[0]?'igual':'diferente';
+   else records.push(result);
+  }
+  summary.textContent=proposed+'/'+files.length+' sugestões · '+errors+' erros · Repetição da primeira foto: '+changed;
+ }finally{input.disabled=false;input.value='';}
 }
