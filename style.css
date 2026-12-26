@@ -525,3 +525,22 @@ select { width: 100%; min-height: 44px; padding: 10px 27px 10px 12px; border: 1p
 .cover-review-grid .cover-choice .button{width:100%;justify-content:center}
 #cover-review-feedback{margin:0 auto 0 0;flex:1 1 180px}
 @media(max-width:600px){.cover-review-dialog{width:calc(100% - 16px)}.cover-review-filters{padding:10px 15px;gap:8px}.cover-review-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.cover-review-grid .cover-choice-media{height:155px}.cover-review-book{gap:10px;padding:10px}.cover-review-reference{flex-basis:82px}.cover-review-reference img{max-width:82px;max-height:120px}}
+
+/* Clear distinction between actual book and external suggestion */
+.cover-review-target{flex:0 0 auto;display:flex;flex-wrap:wrap;gap:5px 12px;align-items:baseline;background:#3a3224;border-bottom:1px solid #b99a60;border-left:4px solid #d8b56d;padding:10px 24px;color:#f2dfb8}
+.cover-review-target span,.cover-review-candidate-label{font-size:.7rem;font-weight:750;letter-spacing:.055em;color:var(--muted);display:block}
+.cover-review-target strong{font-size:1.12rem;overflow-wrap:anywhere}
+.cover-review-target small{color:#e0cda9}
+.cover-mismatch{border:1px solid #b86a5a!important;background:#3d2824!important}
+.cover-mismatch .cover-match-warning{font-weight:750;color:#ffd1c5}
+.cover-recovery-note{margin:0;padding:12px 26px;border-bottom:1px solid var(--line);font-size:.85rem;color:var(--muted)}
+.cover-recovery-card{display:grid;grid-template-columns:100px minmax(0,1fr) auto;gap:14px;border:1px solid var(--line);border-radius:7px;background:var(--panel-soft);padding:12px;margin-bottom:10px}
+.cover-recovery-picture{height:140px;display:flex;align-items:center;justify-content:center;background:#1d251d;color:var(--muted);font-size:.75rem;text-align:center}
+.cover-recovery-picture img{width:100%;height:100%;object-fit:contain}
+.cover-recovery-info{min-width:0;overflow-wrap:anywhere}
+.cover-recovery-info h3{margin:3px 0;color:var(--brass);font-size:1.1rem}
+.cover-recovery-info p{margin:5px 0}
+.cover-recovery-actions{display:flex;flex-direction:column;justify-content:center;gap:6px;align-items:stretch}
+.cover-recovery-check{display:flex;align-items:center;font-size:.82rem;color:var(--muted)}
+#cover-recovery-feedback{margin:0 auto 0 0;flex:1 1 180px}
+@media(max-width:600px){.cover-review-target{padding:8px 12px}.cover-review-target strong{font-size:.95rem}.cover-recovery-card{grid-template-columns:76px minmax(0,1fr);gap:8px}.cover-recovery-picture{height:110px}.cover-recovery-actions{grid-column:1/-1;flex-direction:row;flex-wrap:wrap}.cover-recovery-note{padding:10px 15px}}
