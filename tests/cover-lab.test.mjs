@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {outlineProposal,checkUpperEdge,contrastCorners,detectCoverCorners,rectifyPixels,reviewPair} from '../cover-lab.js';
+import {compareOutlines,outlineProposal,checkUpperEdge,contrastCorners,detectCoverCorners,rectifyPixels,reviewPair} from '../cover-lab.js';
 const data=Uint8ClampedArray.from({length:64*64*4},(_,i)=>i%4===0?(i/4)%64:i%4===1?Math.floor(i/256):255);
 const source={data,width:64,height:64};
 const q=[{x:10,y:5},{x:52,y:8},{x:58,y:60},{x:3,y:58}];
@@ -146,4 +146,26 @@ test('whole outline rejects missing side and nested frames',()=>{
 test('whole outline supports dark covers against light background',()=>{
  const q=outlineProposal(scene((x,y)=>x<35||x>250||y<70||y>360));
  assert.ok(q&&Math.abs(q[1].x-250)<5&&Math.abs(q[0].y-70)<5);
+});
+
+const box=(x,y,r,b)=>[{x,y},{x:r,y},{x:r,y:b},{x,y:b}];
+test('recover title strip in portrait and landscape',()=>{
+ const full=box(15,25,225,340);
+ assert.equal(compareOutlines(box(15,55,225,340),full),full);
+ const sideways=box(10,20,330,220);
+ assert.equal(compareOutlines(box(40,20,330,220),sideways),sideways);
+});
+test('disagreeing outlines and excessive extensions require manual review',()=>{
+ const first=box(40,50,220,310);
+ assert.equal(compareOutlines(first,box(5,10,230,350)),null);
+ assert.equal(compareOutlines(first,box(40,5,220,310)),null);
+ assert.equal(compareOutlines(first,box(41,52,221,311)),first);
+});
+test('colour pass detects vivid surfaces and skips neutral backgrounds',()=>{
+ const src=scene((x,y)=>x>40&&x<265&&y>50&&y<360);
+ for(let i=0;i<src.data.length;i+=4){
+  src.data[i+1]=src.data[i+2]=42;
+ }
+ assert.ok(outlineProposal(src,true));
+ assert.equal(outlineProposal(faintCover(),true),null);
 });
