@@ -334,12 +334,13 @@ export function contrastCorners({width,height,data}){
  return low;
 }
 
-async function runBatch(input){
+export async function runBatch(input,env=globalThis){
+ const {document,crypto}=env;
  const files=Array.from(input.files),grid=document.getElementById('grid'),summary=document.getElementById('summary');
  if(!files.length)return;
  input.disabled=true;grid.replaceChildren();measurements.clear();
  const records=[];
- let proposed=0,review=0,errors=0,changed=0;
+ let proposed=0,review=0,errors=0,changed=0,warnings=0;
  try{
   // Reload the first file last to check for cross-image state changes.
   for(const [index,file] of [...files,files[0]].entries()){
@@ -352,7 +353,7 @@ async function runBatch(input){
    }
    let result;
    try{
-    const img=await createImageBitmap(file);
+    const img=await env.createImageBitmap(file);
     const canvas=document.createElement('canvas'),ctx=canvas.getContext('2d',{willReadFrequently:true});
     try{
      const scale=Math.min(1,2400/Math.max(img.width,img.height));
@@ -368,15 +369,14 @@ async function runBatch(input){
      thumb.width=360;thumb.height=Math.round(360*h/w);
      preview.drawImage(canvas,0,0,thumb.width,thumb.height);
      label.textContent=(index+1)+' · '+(points||diagnostic.options?diagnostic.method:'Contorno incerto');
-     if(points)proposed++;else if(diagnostic.options)review++;
+
      for(const outline of (points?[points]:diagnostic.options||[])){
       preview.beginPath();
       for(const p of outline)preview.lineTo(p.x*thumb.width/w,p.y*thumb.height/h);
       preview.closePath();preview.strokeStyle='#111';preview.lineWidth=5;preview.stroke();
       preview.strokeStyle=points?'#00ffbd':outline===diagnostic.options[0]?'#ffbf36':'#fb70ff';preview.lineWidth=2;preview.stroke();
      }
-    }
-    if(!repeat&&globalThis.crypto?.subtle&&document.getElementById('marks-in')){
+     if(document.getElementById('marks-in'))try{
      const hash=await crypto.subtle.digest('SHA-256',await file.arrayBuffer());
      const id=Array.from(new Uint8Array(hash),b=>b.toString(16).padStart(2,'0')).join('');
      const title=label.textContent;
@@ -390,13 +390,20 @@ async function runBatch(input){
      };
      measurements.set(label,paint);paint();
      thumb.style.cursor='zoom-in';thumb.onclick=()=>editMarks(file,id);
+     }catch(err){
+      measurements.delete(label);
+      warnings++;
+      label.textContent+=' · Marcação indisponível';
+      console.warn('BIE: referência indisponível',err.name);
+     }
+     if(points)proposed++;else if(diagnostic.options)review++;
     }
     canvas.width=0;
    }catch{result='error';if(!repeat){errors++;label.textContent=(index+1)+' · Erro de processamento';thumb.width=0;}}
    if(repeat)changed=result==='error'||records[0]==='error'?'inconclusiva':result===records[0]?'igual':'diferente';
    else records.push(result);
   }
-  summary.textContent=proposed+'/'+files.length+' sugestões · '+review+' divergências · '+(files.length-proposed-errors-review)+' incertos · '+errors+' erros · Repetição da primeira foto: '+changed;
+  summary.textContent=proposed+'/'+files.length+' sugestões · '+review+' divergências · '+(files.length-proposed-errors-review)+' incertos · '+errors+' erros'+(warnings?' · '+warnings+' avisos de marcação':'')+' · Repetição da primeira foto: '+changed;
  }finally{input.disabled=false;input.value='';}
 }
 
@@ -562,7 +569,7 @@ export function cornerError(reference,detected){
 export function validMarks(points){
  return !!orderCorners(points)&&points.every(({x,y})=>x>=0&&y>=0&&x<=1&&y<=1);
 }
-function setupMarks(){
+export function setupMarks(document=globalThis.document){
  const el=id=>document.getElementById(id);
  el('marks-out').onclick=()=>{
   const link=document.createElement('a');
