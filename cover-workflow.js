@@ -6,14 +6,14 @@ export function evaluateVariants(reference,candidates){
  return candidates.map(c=>({...c,visualMetrics:compareCoverFeatures(reference,c.features),equivalenceVerified:c.equivalenceVerified===true&&c.equivalenceEvidence?.verified===true&&c.equivalenceEvidence?.artworkId===c.artworkId}));
 }
 // Adapter for the catalogue: returns a proposed media patch without persistence.
-export function prepareCoverUpdate({book,physical,candidates=[],referenceFeatures}={}){
+export function prepareCoverUpdate({book,physical,reconstruction,candidates=[],referenceFeatures}={}){
  if(!book?.id)throw Error('Missing catalogue identity');
- const current={approved:book.media?.coverStatus==='confirmed'||book.provenance?.visual?.state==='confirmed'};
+ const current={approved:book.media?.digitalCover?.mode==='manual'||book.media?.cleanCoverData===true||book.media?.coverStatus==='confirmed'||book.provenance?.visual?.state==='confirmed'};
  const digital=evaluateVariants(referenceFeatures,candidates);
  const associated=physical?.bookId===book.id?physical:null;
- const decision=decideCover({current,physical:associated,digital});
+ const decision=decideCover({current,physical:associated,digital,reconstruction});
  const selected=decision.representation;
- const patch=['select-digital','select-physical'].includes(decision.state)?{bookId:book.id,coverImage:selected.image,origin:decision.state==='select-digital'?'digital-equivalent':'physical-treated',source:selected.source||null}:null;
+ const patch=['select-digital','select-reconstruction'].includes(decision.state)?{bookId:book.id,coverImage:selected.image,origin:decision.state==='select-digital'?'digital-equivalent':'reconstructed',source:decision.state==='select-digital'?selected.source||null:null}:null;
  return {decision,patch,writeAllowed:false};
 }
 export function benchmarkCovers(cases){
