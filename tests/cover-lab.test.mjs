@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {rectifyPixels,reviewPair} from '../cover-lab.js';
+import {detectCoverCorners,rectifyPixels,reviewPair} from '../cover-lab.js';
 const data=Uint8ClampedArray.from({length:64*64*4},(_,i)=>i%4===0?(i/4)%64:i%4===1?Math.floor(i/256):255);
 const source={data,width:64,height:64};
 const q=[{x:10,y:5},{x:52,y:8},{x:58,y:60},{x:3,y:58}];
@@ -16,4 +16,32 @@ test('no export of private sources',()=>{for(const art of ['raw','crop'])assert.
 test('each independent review is required',()=>{
  for(const key of Object.keys(pair.checked))assert.equal(reviewPair({...pair,checked:{...pair.checked,[key]:false}}).patch,null);
  assert.equal(reviewPair(pair).patch.origin,'reconstructed');
+});
+function scene(inside){
+ const width=300,height=400,data=new Uint8ClampedArray(width*height*4);
+ for(let y=0;y<height;y++)for(let x=0;x<width;x++){
+  const p=(y*width+x)*4;
+  data[p]=inside(x,y)?190:42;data[p+3]=255;
+ }
+ return {data,width,height};
+}
+test('local detector recovers skewed cover and does not change pixels',()=>{
+ const src=scene((x,y)=>x>=25+.05*y&&x<=260+.05*y&&y>=45-.1*x&&y<=370-.05*x);
+ const original=src.data.slice();
+ const corners=detectCoverCorners(src);
+ assert.equal(corners?.length,4);
+ corners.forEach(({x,y},i)=>{
+  assert.ok(Math.abs(x-.05*y-([0,3].includes(i)?25:260))<4);
+  assert.ok(Math.abs(y+(i<2 ? .1 : .05)*x-(i<2?45:370))<4);
+ });
+ assert.deepEqual(src.data,original);
+});
+test('flat, clipped and competing contours require manual corners',()=>{
+ for(const f of [()=>true,(x,y)=>x<260&&y>35&&y<360,
+  (x,y)=>x>25&&x<275&&y>30&&y<370&&!(x>55&&x<245&&y>60&&y<340)])
+  assert.equal(detectCoverCorners(scene(f)),null);
+});
+test('partly occluded edge retains enough support',()=>{
+ const corners=detectCoverCorners(scene((x,y)=>x>30&&x<270&&y>40&&y<360&&!(x<50&&y>175&&y<220)));
+ assert.equal(corners?.length,4);
 });
