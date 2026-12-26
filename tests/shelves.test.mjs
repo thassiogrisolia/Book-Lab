@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {buildLibraryRoom,planSpineHall,planAuthorGallery,planThematicGallery,packGalleryRows,spineWidth,bookWing,galleryCabinetIdentity,galleryCollection,indexGalleryRepeats,spineQuantity,spineShape,spineTone} from '../shelves.js';
+import {buildLibraryRoom,planSpineHall,planAuthorGallery,planThematicGallery,packGalleryRows,spineWidth,bookWing,galleryCabinetIdentity,galleryCabinetTitle,galleryRowLabel,galleryShortCollection,galleryCollection,indexGalleryRepeats,spineQuantity,spineShape,spineTone} from '../shelves.js';
 
 const make=(id,author='Autor',series='Série',volume='1',quantity=1)=>({id,work:{title:'Livro '+id,authors:[author],collection:series,volume},ownership:{quantity},edition:{dimensions:{heightCm:24,thicknessCm:2}}});
 
@@ -136,4 +136,26 @@ test('Um subtítulo igual em duas coleções explícitas não funde séries',()=
   const a=make('a','CLAMP','Sakura','1');a.work.title='Sakura — O início';
   const b=make('b','CLAMP','Tsubasa','1');b.work.title='Tsubasa — O início';
   assert.equal(indexGalleryRepeats([a,b]).groups.length,0);
+});
+
+
+test('Opção B resume o pedimento pelo universo e as prateleiras por autor e coleção',()=>{
+  const r=make('r','Rick Riordan','Percy Jackson e os Olimpianos','1',4);
+  const k=make('k','Rick Riordan','As Crônicas dos Kane','1',3);
+  const t=make('t','J. R. R. Tolkien','O Senhor dos Anéis','2',3);
+  const books=[r,k,t],gallery=planThematicGallery(buildLibraryRoom(books,books,[],'curated'));
+  const cabinet=gallery.cabinets[0];
+  assert.equal(galleryCabinetTitle(cabinet,'Fantasia e universos'),'Mitologias & Terra-média');
+  const plaque=galleryRowLabel([{room:'Rick Riordan',collection:r.work.collection,book:r,type:'book'},{room:'Rick Riordan',collection:k.work.collection,book:k,type:'book'}]);
+  assert.equal(plaque.label,'Riordan · Percy Jackson / Kane');
+  assert.ok(plaque.full.includes('As Crônicas dos Kane'));
+  assert.equal(galleryShortCollection('Neon Genesis Evangelion (mangá)'),'Evangelion');
+});
+test('Placas de fileiras mistas são curtas sem perder a descrição completa',()=>{
+  const entries=Array.from({length:8},(_,i)=>({type:'book',room:'Autor sobrenome '+i,collection:'Uma coleção muito comprida '+i,book:{}}));
+  const plaque=galleryRowLabel(entries);
+  assert.ok(plaque.label.length<=52);
+  assert.ok(plaque.full.includes('Uma coleção muito comprida 7'));
+  assert.ok(plaque.label.includes('+'));
+  assert.equal(galleryRowLabel([]).label,'');
 });

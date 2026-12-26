@@ -424,3 +424,116 @@ export function indexGalleryRepeats(books=[]){
   groups.sort((a,b)=>cmp(a.title,b.title)||cmp(a.author,b.author));
   return {groups,byId};
 }
+
+
+// Compact display-only naming. Full bibliographic names stay in the catalog,
+// inspector, navigation options and title/aria descriptions.
+function briefName(value,max=24){
+  const clean=text(value).replace(/\s*\([^)]*\)/g,'').replace(/^\s*(?:coleção|colecao|série|serie)\s*[:–—-]?\s*/i,'').replace(/\s+/g,' ').trim();
+  if(!clean)return '';
+  if(clean.length<=max)return clean;
+  const words=clean.split(' '),chosen=[];
+  for(const word of words){if([...chosen,word].join(' ').length>max)break;chosen.push(word);}
+  while(chosen.length>1&&/^(?:e|de|da|do|das|dos|a|o|as|os|em)$/i.test(chosen.at(-1)))chosen.pop();
+  return chosen.join(' ')||clean.slice(0,max);
+}
+export function galleryShortAuthor(value){
+  const name=text(value);if(!name)return 'Autoria a conferir';
+  if(/^(?:autoria a conferir|sem grupo)$/i.test(name))return name;
+  if(/^complemento opcional|^expansao opcional/i.test(norm(name)))return 'Expansões';
+  const initial=name.match(/^[A-ZÁÉÍÓÚÇ]{3,}(?:\b|$)/)?.[0];
+  if(initial)return initial;
+  const parts=name.split(/\s+(?:e|&|and)\s+|;\s*/i).filter(Boolean);
+  const surnames=parts.map(part=>part.trim().split(/\s+/).at(-1)?.replace(/[.,;]$/,'')).filter(Boolean);
+  return briefName(surnames.join(' & ')||name,22);
+}
+export function galleryShortCollection(value){
+  const n=norm(value);
+  const known=[
+    [/percy jackson.*olimpianos|percy jackson/, 'Percy Jackson'],
+    [/cronicas dos kane|\bkane\b/, 'Kane'],
+    [/herois do olimpo/, 'Heróis do Olimpo'],
+    [/provacoes de apolo|\bapolo\b/, 'Apolo'],
+    [/magnus chase/, 'Magnus Chase'],
+    [/senhor dos aneis/, 'Senhor dos Anéis'],
+    [/legendarium|legendario de tolkien/, 'Legendário'],
+    [/terra media/, 'Terra-média'],
+    [/neon genesis evangelion|evangelion/, 'Evangelion'],
+    [/sakura card captors|cardcaptor sakura/, 'Sakura'],
+    [/tsubasa/, 'Tsubasa'],
+    [/xxxholic/, 'xxxHOLiC'],
+    [/dragon ball z/, 'Dragon Ball Z'],
+    [/dragon ball/, 'Dragon Ball'],
+    [/harry potter/, 'Harry Potter'],
+    [/animais fantasticos/, 'Animais Fantásticos'],
+    [/cronicas saxonicas/, 'Crônicas Saxônicas'],
+    [/instrumentos mortais/, 'Instrumentos Mortais'],
+    [/hercule poirot/, 'Poirot'],
+    [/deixados para tras/, 'Deixados para Trás'],
+    [/wicca/, 'Wicca']
+  ];
+  return known.find(([rule])=>rule.test(n))?.[1]||briefName(value,23);
+}
+function cabinetFamily(item,context){
+  const b=item.book||{},a=norm(item.room||author(b));
+  const tag=norm([galleryCollection(item),work(b).universe,title(b)].join(' '));
+  if(/riordan/.test(a)&&context.riordan)return 'Mitologias';
+  if(/tolkien/.test(a)&&context.tolkien)return 'Terra-média';
+  if(/rowling/.test(a)&&/harry potter|mundo bruxo|animais fantasticos/.test(tag))return 'Mundo Bruxo';
+  if(/\bclamp\b/.test(a))return 'CLAMP';
+  if(/evangelion/.test(tag))return 'Evangelion';
+  if(/dragon ball/.test(tag))return 'Dragon Ball';
+  return galleryShortCollection(work(b).universe||galleryCollection(item))||galleryShortAuthor(item.room||author(b));
+}
+export function galleryCabinetTitle(cabinet,wing='Estante'){
+  const items=(cabinet.items||[]).filter(i=>i.type==='book');
+  const context={riordan:items.some(i=>/riordan/.test(norm(i.room))&&/percy jackson|olimpo|kane|magnus chase|apolo|mitologia/.test(norm([galleryCollection(i),work(i.book).universe,title(i.book)].join(' ')))),
+    tolkien:items.some(i=>/tolkien/.test(norm(i.room))&&/terra media|legendarium|legendario|senhor dos aneis|hobbit|silmarillion|filhos de hurin|contos inacabados/.test(norm([galleryCollection(i),work(i.book).universe,title(i.book)].join(' '))))};
+  const counts=new Map();
+  for(const item of items){const family=cabinetFamily(item,context);if(family)counts.set(family,(counts.get(family)||0)+1);}
+  const ranked=[...counts].sort((a,b)=>b[1]-a[1]||cmp(a[0],b[0])).map(x=>x[0]);
+  if(!ranked.length)return briefName(wing,29)||'Estante';
+  if(ranked.length===1)return briefName(ranked[0],29);
+  const first=ranked[0],second=ranked[1];
+  return first.length+second.length+3<=32?first+' & '+second:briefName(first,14)+' & '+briefName(second,14);
+}
+export function galleryRowLabel(items=[]){
+  const groups=new Map(),details=[];
+  for(const item of items){
+    const authorName=text(item.room)||'Autoria a conferir',series=galleryCollection(item);
+    if(!groups.has(authorName))groups.set(authorName,new Set());
+    if(series)groups.get(authorName).add(series);
+  }
+  const compact=[];
+  for(const [name,series] of groups){
+    const values=[...series];details.push(name+(values.length?' · '+values.join(' / '):''));
+    const shortAuthor=galleryShortAuthor(name),shortSeries=[...new Set(values.map(galleryShortCollection).filter(Boolean))];
+    const prefix=shortAuthor+(shortSeries.length?' · ':'');
+    let chosen=[];
+    for(const value of shortSeries){if(chosen.length&&prefix.length+[...chosen,value].join(' / ').length>45)break;chosen.push(value);}
+    let label=prefix+chosen.join(' / ');
+    if(chosen.length<shortSeries.length)label+=' +'+(shortSeries.length-chosen.length);
+    compact.push(label);
+  }
+  // Mixed rows prefer showing every author plus a concise series rather than
+  // erasing an author when one lengthy collection consumes the plaque.
+  if(groups.size>1&&groups.size<=3&&compact.join(' | ').length>49){
+    const budget=Math.floor((49-(groups.size-1)*3)/groups.size),mixed=[];
+    for(const [name,series] of groups){
+      const who=briefName(galleryShortAuthor(name),budget);
+      let saga=galleryShortCollection([...series][0]||'');
+      saga=({'Heróis do Olimpo':'Olimpo','Senhor dos Anéis':'Anéis','Crônicas Saxônicas':'Saxônicas'})[saga]||saga;
+      const remaining=budget-who.length-3;
+      if(saga&&remaining>=5)mixed.push(who+' · '+briefName(saga,remaining));else mixed.push(who);
+    }
+    if(mixed.join(' | ').length<=49)return {label:mixed.join(' | '),full:details.join(' | ')};
+  }
+  let selected=[];
+  for(const label of compact){if(selected.length&&[...selected,label].join(' | ').length>49)break;selected.push(label);}
+  let display=selected.join(' | ');
+  if(selected.length<compact.length){
+    if(selected.length===1&&display.length>42)display=briefName(display,42);
+    display+=' +'+(compact.length-selected.length);
+  }
+  return {label:display,full:details.join(' | ')};
+}

@@ -485,3 +485,14 @@ select { width: 100%; min-height: 44px; padding: 10px 27px 10px 12px; border: 1p
 .gallery-row .arcane-repeat.repeat-located{outline:2px solid #ffe19a;outline-offset:1px;z-index:2;filter:brightness(1.25);transform:translateY(-5px);box-shadow:0 0 12px #ffca5966}
 .room-controls .room-repeat-choice{min-width:160px;flex:1 1 237px}
 @media(prefers-reduced-motion:reduce){.gallery-row .arcane-repeat.repeat-located{transform:none}}
+
+
+/* v0.7.7 — opção B: pedimento compacto de universo e uma placa por prateleira. */
+.gallery-cabinet-header{height:60px;min-height:60px;padding:7px 9px 8px;gap:4px}
+.gallery-cabinet-header h2{font-size:17px;line-height:1.15;max-width:min(var(--bay-width),298px);text-align:center;letter-spacing:.025em}
+.gallery-cabinet-header .gallery-cabinet-count{font-size:10px}
+.gallery-row.arcane-row{padding-top:24px}
+.gallery-row-plaque{position:absolute;left:5px;right:5px;top:6px;z-index:1;display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-height:16px;box-sizing:border-box;text-align:center;font:700 10px/13px var(--serif);letter-spacing:.015em;padding:0 4px;color:#2b1b10;background:linear-gradient(#d2b37b,#a87d47);border:1px solid #e2be87;border-radius:2px;box-shadow:0 1px 3px #130c08}
+.gallery-row .gallery-segment{align-self:flex-end;gap:0}
+.gallery-row .gallery-segment-books{align-items:flex-end}
+@media(max-width:800px){.gallery-cabinet-header h2{font-size:16px}.gallery-row-plaque{font-size:9px}}

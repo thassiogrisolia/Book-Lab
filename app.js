@@ -2,7 +2,7 @@ import { BookStore, filterBooks, getStats, getCollections, downloadText, isAppro
 import {readHistoricalWorkbook,reconcilePlan,fieldComparison,applyHistorical} from './historical.js?v=0.7.0';
 import {buildCapturePanel,scanPending,evidenceSize} from './inventory.js?v=0.7.0';
 import {coverURL,knownISBN,lookupKey,priorCover,rankCovers,batchLookup,exactBatchLookup,singleLookup,resolveAutomatic,selectedCover,recognizeCover,recognizedISBN,setGoogleBooksKey,COVER_ENGINE,containsEmail,bibliographicText,auditCoverSearch} from './covers.js?v=0.7.0';
-import { buildLibraryRoom, bookShape, planThematicGallery, spineWidth, spineShape, spineTone, galleryCollection, gallerySegmentKey, galleryCabinetIdentity, indexGalleryRepeats } from './shelves.js?v=0.7.6';
+import { buildLibraryRoom, bookShape, planThematicGallery, spineWidth, spineShape, spineTone, galleryCollection, gallerySegmentKey, galleryCabinetIdentity, galleryCabinetTitle, galleryRowLabel, indexGalleryRepeats } from './shelves.js?v=0.7.7';
 import {createCoverFrame,savedCrop,cropSource,normalizedCrop,portraitCrop,clearCoverFrameCache} from './cover-frame.js?v=0.6.4';
 import {syncDecision,sendDelay,retryDelay,permanentSyncError} from './sync-policy.js?v=0.6.3';
 
@@ -637,8 +637,8 @@ function renderRoom(data) {
     const section=el('section','gallery-cabinet'), number=++bankIndex;
     section.id='arcane-cabinet-'+number;
     const identity=galleryCabinetIdentity(c,wingName);
-    const label=optional?'Expansões opcionais':identity.name;
-    const fullLabel=label+' · Estante '+String(number).padStart(2,'0');
+    const label=optional?'Expansões opcionais':galleryCabinetTitle(c,wingName);
+    const fullLabel=[label,'Estante '+String(number).padStart(2,'0'),identity.authors.join(' · '),identity.collections.join(' · ')].filter(Boolean).join(' — ');
     section.setAttribute('aria-label',fullLabel);
     for(const [i,name] of identity.authors.entries()){
       const opt=new Option(name===label?name:name+' · '+label,section.id+':author:'+i);opt.dataset.cabinet=section.id;optionsGroup.append(opt);
@@ -648,7 +648,6 @@ function renderRoom(data) {
     }
     const header=el('header','gallery-cabinet-header'),heading=el('h2','',label);
     heading.title=fullLabel;header.append(heading);
-    if(identity.collections.length){const series=el('p','gallery-cabinet-collections',identity.collections.length===1&&label===identity.collections[0]?'Coleção · '+identity.authors.join(' · '):(identity.collections.length>1?'Coleções: ':'Coleção: ')+identity.collections.join(' · '));series.title=identity.collections.join(' · ')+' — '+identity.authors.join(' · ');header.append(series);}
     header.append(el('p','gallery-cabinet-count',optional?c.gaps+' sugestões opcionais':c.books+' exemplares'+(c.gaps?' · '+c.gaps+' lacunas':'')));
     section.append(header);
     const bays=el('div','gallery-bays');
@@ -656,13 +655,13 @@ function renderRoom(data) {
       const bay=el('div','gallery-bay');
       for(let rowIndex=0;rowIndex<hall.levels;rowIndex++){
         const part=rows[rowIndex]||[],row=el('div','arcane-row gallery-row');
+        const plaque=galleryRowLabel(part);if(plaque.label){const heading=el('span','gallery-row-plaque',plaque.label);heading.title=plaque.full;heading.setAttribute('aria-label',plaque.full);row.append(heading);}
         let previous='',segment;
         for(const item of part){
-          const name=item.room,series=galleryCollection(item),key=gallerySegmentKey(item);
+          const key=gallerySegmentKey(item);
           if(key!==previous||!segment){
             segment=el('div','arcane-segment gallery-segment');
-            const heading=el('span','gallery-author-plaque',series||name);heading.title=series?series+' · '+name:name;heading.setAttribute('aria-label',heading.title);
-            segment.append(heading,el('div','arcane-segment-books'));row.append(segment);previous=key;
+            segment.append(el('div','arcane-segment-books'));row.append(segment);previous=key;
           }
           const repeat=item.type==='book'?repeatIndex.byId.get(bookId(item.book)):null;
           segment.lastElementChild.append(roomSlot(repeat?{...item,repeat}:item));
@@ -692,7 +691,7 @@ function renderRoom(data) {
   $('room-summary').textContent=hall.total?hall.total+' exemplares · '+hall.wings.length+' alas · '+hall.cabinets.length+' estantes · deslize para explorar':'Nenhuma ficha encontrada';
   scene.dataset.perspective=String(roomPerspective);
   if($('room-perspective')){$('room-perspective').setAttribute('aria-pressed',String(roomPerspective));$('room-perspective').textContent=roomPerspective?'Modo 3D':'Vista frontal';}
-  $('room-note').textContent='As placas identificam coleções e autores do catálogo. Lombadas com numeração 1/2, 2/2 etc. representam exemplares informados da mesma obra, não necessariamente da mesma edição.';
+  $('room-note').textContent='Placas resumidas por universo nas estantes e por autor e coleção em cada fileira. Os nomes completos aparecem ao passar o mouse. Lombadas com numeração 1/2, 2/2 etc. representam exemplares informados da mesma obra, não necessariamente da mesma edição.';
 }
 
 function render() {
