@@ -135,10 +135,18 @@ export function detectPreview(canvas,frame,diagnostic={},detect=detectCoverCorne
 
 export function detectCoverCorners(frame,diagnostic={}){
  const corners=detectInitial(frame,diagnostic);
- if(!corners)return null;
- const result=checkLateralEdges(frame,corners,diagnostic);
+ const result=corners?checkLateralEdges(frame,corners,diagnostic):null;
  if(result!==corners)diagnostic.method='Lateral ampliada';
- return result;
+ const routes=diagnostic.routes;
+ if(!routes||result!==corners||routes.color)return result;
+ const candidates=diagnostic.options||((!routes.global||!routes.primary)&&result?[result]:[]);
+ const alternatives=candidates.map(q=>refineOutline(frame,q)).filter(Boolean);
+ if(alternatives.length!==1)return result;
+ const refined=alternatives[0];
+ routes.refined=refined;
+ delete diagnostic.options;
+ diagnostic.method='Bordas · conferir';
+ return refined;
 }
 
 function detectInitial(frame,diagnostic){
@@ -849,4 +857,70 @@ async function exportReport(el){
   info.textContent=rows.length+' fotos comparadas. Diagnóstico gerado.';
  }catch{info.textContent='Falha ao gerar diagnóstico. Confira os arquivos locais.';}
  finally{buttons.forEach(b=>b.disabled=false);}
+}
+
+function edgeFits({width:w,height:h,data},q,i){
+ const a=q[i],b=q[(i+1)%4],dx=b.x-a.x,dy=b.y-a.y,len=Math.hypot(dx,dy),nx=dy/len,ny=-dx/len;
+ const step=Math.max(1,Math.round(Math.min(w,h)/400)),max=Math.min(w,h)*.57;
+ function contrast(x,y){
+  const u=Math.round(x),v=Math.round(y);
+  if(u<2*step||v<2*step||u>=w-2*step||v>=h-2*step)return 0;
+  const p=(u+v*w)*4,d=4*(Math.round(nx*step)+Math.round(ny*step)*w),t=4*(Math.round(ny*step)-Math.round(nx*step)*w);
+  let best=0;
+  for(let k=p;k<p+3;k++){
+   const delta=Math.max(Math.abs(data[k+d]-data[k-d]),Math.abs(data[k]-data[k+d]),Math.abs(data[k]-data[k-d]));
+   best=Math.max(best,delta-.5*Math.abs(data[k+t]-data[k-t]));
+  }
+  const chroma=j=>data[j]-data[j+2];
+ best=Math.max(best,Math.abs(chroma(p+d)-chroma(p-d))-.4*Math.abs(chroma(p+t)-chroma(p-t)));
+ return Math.min(1,best/19);
+ }
+ const fits=[];
+ for(let offset=-step*4;offset<max;offset+=step){
+  for(let slope=-.12;slope<=.12;slope+=.01){
+   let score=0,hits=0;
+   for(let j=0;j<48;j++){
+    const t=(j+.5)/48,k=offset+(t-.5)*slope*len;
+    const val=contrast(a.x+dx*t+nx*k,a.y+dy*t+ny*k);
+    score+=val;if(val>.39)hits++;
+   }
+   if(hits>=24)fits.push({offset,slope:+slope.toFixed(2),score:Math.round(score*100/48),hits});
+  }
+ }
+ const list=[];
+ for(const f of fits.sort((a,b)=>b.score-a.score))if(list.every(p=>Math.abs(p.offset-f.offset)>4*step))list.push(f);
+ return list.slice(0,6)
+}
+// Independent proposal for review. No annotation or catalogue input.
+export function refineOutline(frame,q){
+ if(!q)return null;
+ const {width:w,height:h}=frame;
+ const unit=Math.max(1,Math.round(Math.min(w,h)/400));
+ const sides=q.map((p,i)=>{
+  const r=q[(i+1)%4],dx=r.x-p.x,dy=r.y-p.y,len=Math.hypot(dx,dy);
+  const fits=edgeFits(frame,q,i);
+  const near=fits.find(f=>Math.abs(f.offset)<=4*unit&&Math.abs(f.slope)<=.08);
+  const baseline=near?.hits||0;
+  const outer=fits.filter(f=>f.offset>unit*5&&f.offset>Math.abs(f.slope)*len/2&&
+   (f.offset<=len*.22?f.hits>=28&&f.score>=50&&f.hits>=baseline+5:f.hits>=43&&f.score>=86&&f.hits>=baseline+8));
+  const fit=outer.sort((a,b)=>b.hits-a.hits)[0]||near;
+  if(!fit)return null;
+  const shift=(point,k)=>({x:point.x+k*dy/len,y:point.y-k*dx/len});
+  return {a:shift(p,fit.offset-fit.slope*len/2),b:shift(r,fit.offset+fit.slope*len/2),hits:fit.hits,moved:fit!==near};
+ });
+ if(sides.some(s=>!s)||!sides.some(s=>s.moved)||sides.filter(s=>s.moved).length>1)return null;
+ if(sides.reduce((total,s)=>total+s.hits,0)<.82*4*48||sides.filter(s=>s.hits>=36).length<3)return null;
+ const points=sides.map(({a,b},i)=>{
+  const {a:c,b:d}=sides[(i+3)%4];
+  const dx=b.x-a.x,dy=b.y-a.y,ex=d.x-c.x,ey=d.y-c.y;
+  const t=((c.x-a.x)*ey-(c.y-a.y)*ex)/(dx*ey-dy*ex);
+  return {x:a.x+t*dx,y:a.y+t*dy};
+ });
+ if(points.some(p=>p.x<-.012*w||p.x>1.012*w||p.y<-.012*h||p.y>1.012*h))return null;
+ const clipped=points.map(p=>({x:Math.max(0,Math.min(w-1,p.x)),y:Math.max(0,Math.min(h-1,p.y))}));
+ const lens=clipped.map((p,i)=>Math.hypot(p.x-clipped[(i+1)%4].x,p.y-clipped[(i+1)%4].y));
+ const ratio=(lens[0]+lens[2])/(lens[1]+lens[3]);
+ if(Math.min(ratio,1/ratio)<.46||Math.min(ratio,1/ratio)>.86)return null;
+ if(lens.some((l,i)=>l>1.3*lens[(i+2)%4]))return null;
+ return orderCorners(clipped);
 }
