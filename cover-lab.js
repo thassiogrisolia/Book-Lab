@@ -766,6 +766,42 @@ function traceEnd(q,index,data,w,h,log){
    best=score;result=[{x:l.x,y:l.y},{x:r.x,y:r.y},c,d];
   }
  }
+ // A missing rail can be low contrast along the full printed strip.
+ // Test a straight continuation only if the perpendicular edge stops at
+ // the book corners instead of continuing across the background.
+ if(!result&&anchored){
+  log.stage='partial-rail';
+  let choice=null,score=0;
+  const project=(p,r,k)=>({x:p.x+k*(p.x-r.x)/(r.y-p.y),y:p.y-k});
+  for(const known of (log.rails[0]?left:right)){
+   for(let k=step*6;k<=limit;k+=step){
+    if(Math.abs(known.k-k)>span*.12)continue;
+    const l=log.rails[0]?known:project(a,d,k);
+    const r=log.rails[1]?known:project(b,c,k);
+    if(l.x<1||r.x>=w-1)continue;
+    const sample=(i,delta=0)=>{
+     const t=i/40;
+     return contrast(l.x+t*(r.x-l.x),l.y+t*(r.y-l.y)+delta,0,2*step);
+    };
+    let hits=0,total=0,baseline=0;
+    for(let i=1;i<40;i++){
+     const v=sample(i);
+     if(v>=22)hits++;
+     total+=Math.min(v,80);
+     baseline+=Math.min(sample(i,-4*step),80);
+    }
+    log.partialHits=Math.max(log.partialHits||0,hits);
+    if(hits<33||total<39*34||baseline>total*.55)continue;
+    if([-4,-3,-2,42,43,44].filter(i=>sample(i)>=22).length>2)continue;
+    const quality=total-baseline*.6;
+    if(quality>score){
+     score=quality;
+     choice=[{x:l.x,y:l.y},{x:r.x,y:r.y},c,d];
+    }
+   }
+  }
+  if(choice){result=choice;log.partial=true;}
+ }
  return result;
 }
 
