@@ -200,3 +200,139 @@ export function planAuthorGallery(rooms=[], rowSize=9, levels=4) {
   flush();
   return {cabinets,optional,total:cabinets.reduce((sum,c)=>sum+c.books,0),rowSize,levels};
 }
+
+
+export const GALLERY_WINGS=[
+ {id:'fantasy',name:'Fantasia e universos',tone:'#496448'},
+ {id:'manga',name:'Mangás e cultura japonesa',tone:'#78434b'},
+ {id:'mystery',name:'Mistério e suspense',tone:'#41597a'},
+ {id:'history',name:'História e civilizações',tone:'#8c623b'},
+ {id:'spiritual',name:'Esoterismo e espiritualidade',tone:'#6e507a'},
+ {id:'science',name:'Ciências e conhecimento',tone:'#3d7175'},
+ {id:'literature',name:'Literatura e clássicos',tone:'#88524a'},
+ {id:'arts',name:'Arte e cultura',tone:'#7b6943'},
+ {id:'other',name:'Assuntos diversos e a classificar',tone:'#665e50'}
+];
+const flat = x => Array.isArray(x)?x.join(' '):text(x);
+const wingRules=[
+ ['manga',/\b(manga|mangas|japones|japonesa|anime|manhwa|dragon ball|evangelion|sakura card captors|cardcaptor|tsubasa reservoir|xxxholic|fullmetal|naruto|one piece|pokemon)\b/],
+ ['fantasy',/\b(fantasia|fantastico|fantastica|ficcao cientifica|science fiction|terra media|senhor dos aneis|hobbit|silmarillion|harry potter|percy jackson|herois do olimpo|magnus chase|heranca|eragon|instrumentos mortais|cronicas de narnia|fundacao|mundos fantasticos)\b/],
+ ['mystery',/\b(suspense|misterio|policial|thriller|detetive|crime|investigacao criminal|terror|horror|hercule poirot|miss marple|robert langdon|sherlock holmes)\b/],
+ ['history',/\b(historia mundial|historia do|historia da|historia geral|historia antiga|historia medieval|historia moderna|historia contemporanea|historia militar|civilizacoes|romance historico|cronicas saxonicas|guerra mundial|biografia historica|storia d.italia|arqueologia|mitologia historica)\b/],
+ ['spiritual',/\b(esoterismo|esoterico|ocultismo|oculto|wicca|bruxaria|magia cerimonial|tarot|tar[oô]|religiao|religioes|espiritualidade|cristianismo|biblia|teologia|mitologia|apocalipse|espiritismo|misticismo|deixados para tras|left behind)\b/],
+ ['science',/\b(ciencia|ciencias|tecnologia|informatica|computacao|engenharia|matematica|fisica|quimica|biologia|filosofia|psicologia|administracao|educacao|academico|academica|economia|gestao|sociologia|direito|saude|medicina|referencia|manual tecnico)\b/],
+ ['arts',/\b(arte|artes|fotografia|cinema|musica|arquitetura|design|pintura|teatro|historia da arte|cultura)\b/],
+ ['literature',/\b(literatura|romance|poesia|poemas|classico|classicos|contos|cronicas|ficcao|literario|literaria|drama)\b/]
+];
+const authorRules=[
+ ['fantasy',/\b(tolkien|rowling|riordan|paolini|cassandra clare|asimov|george r r martin|c s lewis)\b/],
+ ['manga',/\b(clamp|akira toriyama|masashi kishimoto|eiichiro oda|hiromu arakawa|yoshiyuki sadamoto)\b/],
+ ['mystery',/\b(agatha christie|dan brown|arthur conan doyle|stephen king)\b/],
+ ['history',/\b(bernard cornwell)\b/],
+ ['spiritual',/\b(eddie van feu|eliezer|allan kardec|eliphas levi|tim lahaye|jerry b jenkins)\b/],
+ ['literature',/\b(dante alighieri|machado de assis|jose de alencar|william shakespeare)\b/]
+];
+export function bookWing(book) {
+  const w=work(book), explicit=norm([w.group,flat(w.genres),w.collection,w.universe].filter(Boolean).join(' '));
+  const subject=norm(flat(w.subjects)), heading=norm(title(book)), who=norm(author(book)).replace(/[^\p{L}\p{N}]+/gu,' ');
+  // Strong catalog classification and named collections take precedence;
+  // use subjects, then known author associations, then broad CDD.
+  for(const [key,rule] of wingRules)if(key!=='literature'&&rule.test(explicit))return key;
+  for(const [key,rule] of wingRules)if(key!=='literature'&&rule.test(subject))return key;
+  for(const [key,rule] of wingRules)if(key!=='literature'&&rule.test(heading))return key;
+  for(const [key,rule] of authorRules)if(rule.test(who))return key;
+  const cdd=text(book?.edition?.cdd||book?.cdd);
+  if(/^\d{3}/.test(cdd)){
+    if(/^9/.test(cdd))return 'history';
+    if(/^2/.test(cdd))return 'spiritual';
+    if(/^[01356]/.test(cdd))return 'science';
+    if(/^7/.test(cdd))return 'arts';
+    if(/^8/.test(cdd))return 'literature';
+  }
+  if(wingRules.at(-1)[1].test(explicit+' '+subject))return 'literature';
+  if(/^(historia|historia e civilizacoes)$/.test(explicit.trim())||/^historia$/.test(subject.trim()))return 'history';
+  return 'other';
+}
+const clamp=(v,min,max)=>Math.max(min,Math.min(max,v));
+export function spineWidth(book) {
+  const thickness=Number(book?.edition?.dimensions?.thicknessCm);
+  if(Number.isFinite(thickness)&&thickness>=.2&&thickness<=15)return {px:clamp(12+thickness*7,16,65),basis:'Espessura registrada'};
+  const raw=text(book?.edition?.pages??book?.paginas);
+  const pageMatch=raw.match(/^(\d{1,5})(?:\s*(?:p\.?|paginas|páginas))?$/i);
+  const pages=pageMatch?Number(pageMatch[1]):0;
+  if(pages>0)return {px:clamp(14+pages*.052,16,65),basis:'Estimativa pelas páginas'};
+  return {px:28,basis:'Espessura ilustrativa provisória'};
+}
+const entryWidth=item=>item.type==='book'?spineWidth(item.book).px:27;
+const spacing=(a,b)=>a.room===b.room?1:3;
+/** Fill by measured/estimated width instead of a fixed item count.
+ * Closed rows stretch proportionally, preserving relative thicknesses. */
+export function packGalleryRows(items=[], width=300) {
+  const result=[];let row=[],used=0,gaps=0,base=0;
+  function flush(closed){
+    if(!row.length)return;
+    const scale=closed||used>=width*.87?Math.min(1.27,(width-gaps)/base):1;
+    result.push(row.map(item=>({...item,displayWidth:entryWidth(item)*scale})));
+    row=[];used=0;gaps=0;base=0;
+  }
+  for(const item of items){
+    const px=entryWidth(item),gap=row.length?spacing(row.at(-1),item):0;
+    if(row.length&&used+gap+px>width)flush(true);
+    const realGap=row.length?spacing(row.at(-1),item):0;
+    row.push(item);used+=px+realGap;gaps+=realGap;base+=px;
+  }
+  flush(false);return result;
+}
+export function planThematicGallery(rooms=[],width=300,levels=4) {
+  const authors=new Map(),optional=[];
+  for(const room of rooms){
+    const key=norm(room.name).replace(/[^\p{L}\p{N}]/gu,'')||'autoria a conferir';
+    const g=authors.get(key)||{name:room.name,items:[],votes:new Map(),series:new Set()};
+    for(const item of room.items){
+      const quantity=item.type==='book'?spineQuantity(item.book):1;
+      if(item.type==='book'&&!room.optional){
+        const wing=bookWing(item.book);g.votes.set(wing,(g.votes.get(wing)||0)+1);
+        if(item.collection||item.book?.work?.universe)g.series.add(item.collection||item.book.work.universe);
+      }
+      for(let copy=1;copy<=quantity;copy++){
+        const entry={...item,room:g.name,copy,quantity};
+        (room.optional?optional:g.items).push(entry);
+      }
+    }
+    if(!room.optional&&g.items.length)authors.set(key,g);
+  }
+  const wings=GALLERY_WINGS.map(wing=>({...wing,groups:[],cabinets:[]}));
+  for(const g of authors.values()){
+    // A single author remains together; use the dominant informative subject.
+    const votes=[...g.votes.entries()].filter(([id])=>id!=='other');
+    votes.sort((a,b)=>b[1]-a[1]||GALLERY_WINGS.findIndex(x=>x.id===a[0])-GALLERY_WINGS.findIndex(x=>x.id===b[0]));
+    (wings.find(x=>x.id===(votes[0]?.[0]||'other'))).groups.push(g);
+    g.items.sort((a,b)=>cmp(a.collection||a.book?.work?.universe,b.collection||b.book?.work?.universe)
+      || (a.volume??Number.MAX_SAFE_INTEGER)-(b.volume??Number.MAX_SAFE_INTEGER)
+      || cmp(a.type==='book'?title(a.book):a.label,b.type==='book'?title(b.book):b.label)||a.copy-b.copy);
+  }
+  function cabinet(groups){
+    const items=groups.flatMap(g=>g.items),rows=packGalleryRows(items,width),bays=[];
+    for(let i=0;i<rows.length;i+=levels)bays.push(rows.slice(i,i+levels));
+    return {authors:groups.map(g=>g.name),items,bays,books:items.filter(x=>x.type==='book').length,gaps:items.filter(x=>x.type==='gap').length};
+  }
+  for(const wing of wings){
+    // Major universes and substantial collections lead instead of global A–Z.
+    wing.groups.sort((a,b)=>(b.series.size>0)-(a.series.size>0)||b.items.length-a.items.length||cmp(a.name,b.name));
+    let current=[];
+    for(const g of wing.groups){
+      if(current.length&&packGalleryRows([...current,g].flatMap(x=>x.items),width).length>levels){wing.cabinets.push(cabinet(current));current=[];}
+      current.push(g);
+      if(packGalleryRows(current.flatMap(x=>x.items),width).length>=levels){wing.cabinets.push(cabinet(current));current=[];}
+    }
+    if(current.length)wing.cabinets.push(cabinet(current));
+  }
+  const activeWings=wings.filter(w=>w.cabinets.length);
+  const cabinets=activeWings.flatMap(w=>w.cabinets);
+  const optionalRows=packGalleryRows(optional,width),optionalCabinets=[];
+  for(let i=0;i<optionalRows.length;i+=levels){
+    const rows=optionalRows.slice(i,i+levels),items=rows.flat();
+    optionalCabinets.push({authors:['Expansões opcionais'],items,bays:[rows],books:0,gaps:items.length});
+  }
+  return {wings:activeWings,cabinets,optionalCabinets,total:cabinets.reduce((sum,c)=>sum+c.books,0),levels};
+}

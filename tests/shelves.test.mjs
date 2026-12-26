@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {buildLibraryRoom,planSpineHall,planAuthorGallery,spineQuantity,spineShape,spineTone} from '../shelves.js';
+import {buildLibraryRoom,planSpineHall,planAuthorGallery,planThematicGallery,packGalleryRows,spineWidth,bookWing,spineQuantity,spineShape,spineTone} from '../shelves.js';
 
 const make=(id,author='Autor',series='Série',volume='1',quantity=1)=>({id,work:{title:'Livro '+id,authors:[author],collection:series,volume},ownership:{quantity},edition:{dimensions:{heightCm:24,thicknessCm:2}}});
 
@@ -60,4 +60,31 @@ test('Galeria conserva lacunas e reúne diferenças de pontuação na autoria',(
   assert.equal(related[0].room,related[1].room);
   assert.equal(gallery.total,3);
   assert.equal(gallery.cabinets.flatMap(c=>c.items).filter(x=>x.type==='gap').length,1);
+});
+
+
+test('Espessura física prevalece; páginas estimam a largura sem modificar o catálogo',()=>{
+  assert.ok(spineWidth({edition:{pages:600}}).px>spineWidth({edition:{pages:100}}).px);
+  assert.equal(spineWidth({edition:{pages:600,dimensions:{thicknessCm:2}}}).basis,'Espessura registrada');
+  assert.equal(spineWidth({edition:{pages:'352 p.'}}).basis,'Estimativa pelas páginas');
+  assert.equal(spineWidth({edition:{pages:''}}).basis,'Espessura ilustrativa provisória');
+});
+test('Lombadas ocupam fileiras conforme espessura sem ultrapassar a largura',()=>{
+  const items=Array.from({length:45},(_,i)=>({type:'book',room:i<20?'Autor A':'Autor B',book:{edition:{pages:100+i*15}}}));
+  const rows=packGalleryRows(items);
+  assert.equal(rows.flat().length,45);
+  assert.ok(rows.slice(0,-1).every(row=>row.reduce((n,x,i)=>n+x.displayWidth+(i?(row[i-1].room===x.room?1:3):0),0)>=290));
+  assert.ok(rows.every(row=>row.reduce((n,x,i)=>n+x.displayWidth+(i?(row[i-1].room===x.room?1:3):0),0)<=300.001));
+  assert.ok(new Set(rows.map(row=>row.length)).size>1);
+});
+test('Alas temáticas separam universos e mantêm autores completos',()=>{
+  const books=[make('t','J. R. R. Tolkien','O Senhor dos Anéis','1',2),make('r','Rick Riordan','Percy Jackson','1'),make('m','CLAMP','Sakura Card Captors','1'),make('a','Agatha Christie','Hercule Poirot','1'),make('h','Outro autor','História medieval','1'),make('u','Autoria desconhecida','',null)];
+  books[0].work.group='Literatura';
+  const gallery=planThematicGallery(buildLibraryRoom(books,books,[],'curated'));
+  assert.equal(gallery.total,7);
+  assert.equal(bookWing(books[0]),'fantasy');
+  assert.deepEqual(gallery.wings.map(x=>x.id),['fantasy','manga','mystery','history','other']);
+  const placed=new Set();
+  for(const c of gallery.cabinets)for(const name of c.authors){assert.ok(!placed.has(name));placed.add(name);}
+  assert.equal(gallery.cabinets.flatMap(c=>c.bays.flat(2)).filter(x=>x.type==='book').length,7);
 });

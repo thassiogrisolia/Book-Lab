@@ -2,7 +2,7 @@ import { BookStore, filterBooks, getStats, getCollections, downloadText, isAppro
 import {readHistoricalWorkbook,reconcilePlan,fieldComparison,applyHistorical} from './historical.js?v=0.7.0';
 import {buildCapturePanel,scanPending,evidenceSize} from './inventory.js?v=0.7.0';
 import {coverURL,knownISBN,lookupKey,priorCover,rankCovers,batchLookup,exactBatchLookup,singleLookup,resolveAutomatic,selectedCover,recognizeCover,recognizedISBN,setGoogleBooksKey,COVER_ENGINE,containsEmail,bibliographicText,auditCoverSearch} from './covers.js?v=0.7.0';
-import { buildLibraryRoom, bookShape, planAuthorGallery, spineShape, spineTone } from './shelves.js?v=0.7.2';
+import { buildLibraryRoom, bookShape, planThematicGallery, spineWidth, spineShape, spineTone } from './shelves.js?v=0.7.3';
 import {createCoverFrame,savedCrop,cropSource,normalizedCrop,portraitCrop,clearCoverFrameCache} from './cover-frame.js?v=0.6.4';
 import {syncDecision,sendDelay,retryDelay,permanentSyncError} from './sync-policy.js?v=0.6.3';
 
@@ -609,8 +609,9 @@ function roomSlot(item) {
   const shape=isBook?spineShape(b):{height:.86,width:.72};
   slot.style.setProperty('--spine-height',shape.height);
   slot.style.setProperty('--spine-width',shape.width);
+  slot.style.setProperty('--spine-px',(item.displayWidth??(isBook?spineWidth(b).px:27))+'px');
   slot.style.setProperty('--spine-tone',spineTone(item.collection||item.room));
-  slot.title=isBook?[label,authors(b),item.quantity>1?'Exemplar '+item.copy+' de '+item.quantity:'',loan(b)?'Emprestado':''].filter(Boolean).join(' · '):[label,item.status,item.note].filter(Boolean).join(' — ');
+  slot.title=isBook?[label,authors(b),b.edition?.pages?b.edition.pages+' páginas':'',spineWidth(b).basis,item.quantity>1?'Exemplar '+item.copy+' de '+item.quantity:'',loan(b)?'Emprestado':''].filter(Boolean).join(' · '):[label,item.status,item.note].filter(Boolean).join(' — ');
   if(isBook){
     slot.type='button';slot.dataset.id=bookId(b);slot.setAttribute('aria-label','Inspecionar '+slot.title);slot.setAttribute('aria-pressed','false');
     if(loan(b)){slot.classList.add('arcane-loan');slot.append(el('span','spine-loan-mark',''));}
@@ -626,15 +627,15 @@ function renderRoom(data) {
   const gaps=!!gapControl?.checked,optionalAllowed=gaps&&data.length===store.activeBooks.length&&store.activeBooks.length>0;
   if(optionalControl)optionalControl.disabled=!optionalAllowed;
   const rooms=buildLibraryRoom(data,store.activeBooks,store.meta?.collectionGaps?.gaps,'curated',gaps,optionalAllowed&&optionalControl.checked);
-  const hall=planAuthorGallery(rooms), elements=[];
+  const hall=planThematicGallery(rooms), elements=[];
   select.replaceChildren();select.add(new Option('Todo o salão',''));
   let bankIndex=0;
-  function cabinet(c,optional=false){
+  function cabinet(c,destination,optionsGroup,optional=false){
     const section=el('section','gallery-cabinet'), number=++bankIndex;
     section.id='arcane-cabinet-'+number;
     const label=optional?'Expansões opcionais':c.authors.length===1?c.authors[0]:'Estante '+String(number).padStart(2,'0');
     for(const [i,name] of c.authors.entries()){
-      const opt=new Option(name+' · Estante '+String(number).padStart(2,'0'),section.id+':'+i);opt.dataset.cabinet=section.id;select.add(opt);
+      const opt=new Option(name+' · Estante '+String(number).padStart(2,'0'),section.id+':'+i);opt.dataset.cabinet=section.id;optionsGroup.append(opt);
     }
     const header=el('header','gallery-cabinet-header');
     header.append(el('h2','',label),el('p','',optional?c.gaps+' sugestões opcionais':c.books+' exemplares'+(c.gaps?' · '+c.gaps+' lacunas':'')));
@@ -658,26 +659,28 @@ function renderRoom(data) {
       }
       bays.append(bay);
     }
-    section.append(bays);elements.push(section);
+    section.append(bays);destination.append(section);
   }
-  for(const c of hall.cabinets)cabinet(c);
-  if(hall.optional.length){
-    const options=hall.optional,capacity=hall.rowSize*hall.levels;
-    for(let offset=0;offset<options.length;offset+=capacity){
-      const part=options.slice(offset,offset+capacity),rows=[];
-      for(let i=0;i<part.length;i+=hall.rowSize)rows.push(part.slice(i,i+hall.rowSize));
-      cabinet({authors:['Expansões opcionais'],bays:[rows],books:0,gaps:part.length},true);
-    }
+  function wingSection(name,tone,cabinets,optional=false){
+    const wing=el('section','gallery-wing');wing.style.setProperty('--wing-tone',tone);
+    const heading=el('header','gallery-wing-header');
+    heading.append(el('h2','',name),el('p','',optional?'Fora do acervo':cabinets.reduce((n,c)=>n+c.books,0)+' exemplares'));
+    const destination=el('div','gallery-wing-cabinets');
+    const optionsGroup=el('optgroup');optionsGroup.label=name;select.append(optionsGroup);
+    for(const c of cabinets)cabinet(c,destination,optionsGroup,optional);
+    wing.append(heading,destination);elements.push(wing);
   }
+  for(const wing of hall.wings)wingSection(wing.name,wing.tone,wing.cabinets);
+  if(hall.optionalCabinets.length)wingSection('Expansões opcionais','#68574a',hall.optionalCabinets,true);
   if(!elements.length)emptyGrid(scene,'Importe fichas ou ajuste os filtros para entrar no salão.');
   else scene.replaceChildren(...elements);
   scene.scrollLeft=savedScroll;
   select.disabled=!elements.length;
   if([...select.options].some(o=>o.value===roomName))select.value=roomName;else roomName='';
-  $('room-summary').textContent=hall.total?hall.total+' exemplares · '+hall.cabinets.length+' estantes · deslize para explorar':'Nenhuma ficha encontrada';
+  $('room-summary').textContent=hall.total?hall.total+' exemplares · '+hall.wings.length+' alas · '+hall.cabinets.length+' estantes · deslize para explorar':'Nenhuma ficha encontrada';
   scene.dataset.perspective=String(roomPerspective);
   if($('room-perspective')){$('room-perspective').setAttribute('aria-pressed',String(roomPerspective));$('room-perspective').textContent=roomPerspective?'Modo 3D':'Vista frontal';}
-  $('room-note').textContent='Lombadas ilustrativas. Autores agrupados em estantes próprias ou compartilhadas; séries e volumes juntos. Selecione um livro para retirá-lo da estante.';
+  $('room-note').textContent='Alas temáticas por dados do catálogo; cada autor permanece junto. Lombadas proporcionais à espessura registrada ou estimadas pelas páginas. Selecione um livro para inspecioná-lo.';
 }
 
 function render() {
