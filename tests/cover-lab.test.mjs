@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {runBatch,setupMarks,restoreMarks,markLabel,cornerError,validMarks,compareOutlines,outlineProposal,checkUpperEdge,contrastCorners,detectCoverCorners,rectifyPixels,reviewPair} from '../cover-lab.js';
+import {checkLateralEdges,runBatch,setupMarks,restoreMarks,markLabel,cornerError,validMarks,compareOutlines,outlineProposal,checkUpperEdge,contrastCorners,detectCoverCorners,rectifyPixels,reviewPair} from '../cover-lab.js';
 const data=Uint8ClampedArray.from({length:64*64*4},(_,i)=>i%4===0?(i/4)%64:i%4===1?Math.floor(i/256):255);
 const source={data,width:64,height:64};
 const q=[{x:10,y:5},{x:52,y:8},{x:58,y:60},{x:3,y:58}];
@@ -231,4 +231,17 @@ test('overlay failure cannot double-count or erase a detected photo',async()=>{
  await runBatch({files:[file]},env);
  assert.equal(elements.grid.items[0].children[1].width,360);
  assert.ok(elements.summary.textContent.includes('1/1 sugestões · 0 divergências · 0 incertos · 0 erros · 1 avisos'));
+});
+
+test('restore missing lateral strips on either end without reference marks',()=>{
+ const src=scene((x,y)=>x>=25&&x<=275&&y>=120&&y<=280);
+ for(const q of [box(25,120,242,280),box(55,120,275,280)]){
+  const fixed=checkLateralEdges(src,q);
+  assert.ok(Math.abs(fixed[0].x-25)<=2&&Math.abs(fixed[1].x-275)<=2);
+ }
+});
+test('unrelated line outside a sideways cover does not expand it',()=>{
+ const src=scene((x,y)=>x>270||x>=25&&x<=235&&y>=120&&y<=280);
+ const q=box(25,120,235,280);
+ assert.equal(checkLateralEdges(src,q),q);
 });
