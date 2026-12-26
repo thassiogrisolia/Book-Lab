@@ -66,7 +66,7 @@ const REVIEW_KINDS=['Aprovação da ficha','Campos incompletos','Curadoria de ca
 // Never load the legacy/unscoped browser catalog. Each authenticated UID gets its own store.
 let store = new BookStore({persistence:false});
 let cloud = null, authUser = null, authEpoch = 0, remoteManifest = null, syncBusy = false, busyLabel = 'Processando…';
-let activeView = 'catalog', currentBook = null, creating = false, dirty = false;
+let activeView = 'room', currentBook = null, creating = false, dirty = false;
 let historySession=null,capturePanel=null;
 let roomName='', roomPerspective=true, selectedSpine=null, roomFlight=null;
 let toastTimer,coverScan=null,editorCoverSearch=null;
@@ -138,7 +138,7 @@ function clearPrivateUI() {
   if($('trash-count'))$('trash-count').textContent='0';
   for(const id of ['stats-total','stats-confirmed','stats-covers','stats-pending'])if($(id))$(id).textContent='0';
   if($('toast')){$('toast').hidden=true;$('toast').textContent='';}
-  activeView='catalog';
+  activeView='room';
 }
 const revisionOf = manifest => manifest?.revision ?? manifest?.cloudRevision ?? null;
 const syncState = () => store.meta?.localSync || {revision:null,dirty:!!store.books.length};

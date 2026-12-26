@@ -8,7 +8,7 @@
   <meta name="description" content="Book Lab — catálogo privado da sua biblioteca pessoal.">
   <title>Book Lab</title>
   <link rel="icon" type="image/svg+xml" href="favicon.svg">
-  <link rel="stylesheet" href="style.css?v=0.7.3">
+  <link rel="stylesheet" href="style.css?v=0.7.4">
 </head>
 <body>
   <a class="skip-link" href="#main-content" hidden>Pular para o catálogo</a>
@@ -23,7 +23,7 @@
       <p id="auth-status" class="auth-status">Verificando autenticação Google.</p>
       <p id="auth-error" class="auth-error" role="alert" hidden></p>
     </div>
-    <p class="auth-footer">Book Lab · v0.7.3 · Desenvolvido por thassio grisólia</p>
+    <p class="auth-footer">Book Lab · v0.7.4 · Desenvolvido por thassio grisólia</p>
   </section>
   <div id="app" class="app-shell" hidden>
     <header class="masthead">
@@ -33,7 +33,7 @@
           <div class="brand-separator" aria-hidden="true"></div>
           <a class="brand" href="./" aria-label="Book Lab, início">
             <img src="favicon.svg" alt="" width="46" height="46">
-            <span class="brand-wordmark">Book <strong>Lab</strong><small style="display:block;font:600 10px/1.15 system-ui;letter-spacing:.06em;color:var(--muted)">v0.7.3</small></span>
+            <span class="brand-wordmark">Book <strong>Lab</strong><small style="display:block;font:600 10px/1.15 system-ui;letter-spacing:.06em;color:var(--muted)">v0.7.4</small></span>
           </a>
         </div>
         <div class="header-actions" aria-label="Ferramentas do acervo">
@@ -82,10 +82,10 @@
       <section class="workspace" aria-label="Catálogo de livros">
         <div class="workspace-head">
           <nav class="view-nav" role="tablist" aria-label="Visualização do acervo">
-            <button id="tab-catalog" data-view="catalog" role="tab" aria-selected="true" aria-controls="view-catalog" type="button" class="active"><span class="nav-icon grid-icon" aria-hidden="true"></span> Catálogo</button>
+            <button id="tab-room" data-view="room" role="tab" aria-selected="true" aria-controls="view-room" type="button" class="active"><span class="nav-icon room-icon" aria-hidden="true"></span> Biblioteca 3D</button>
+            <button id="tab-catalog" data-view="catalog" role="tab" aria-selected="false" aria-controls="view-catalog" type="button"><span class="nav-icon grid-icon" aria-hidden="true"></span> Catálogo</button>
             <button id="tab-shelves" data-view="shelves" role="tab" aria-selected="false" aria-controls="view-shelves" type="button"><span class="nav-icon shelf-icon" aria-hidden="true"></span> Prateleiras</button>
             <button id="tab-pending" data-view="pending" role="tab" aria-selected="false" aria-controls="view-pending" type="button"><span class="nav-icon dot-icon" aria-hidden="true"></span> Revisão</button>
-            <button id="tab-room" data-view="room" role="tab" aria-selected="false" aria-controls="view-room" type="button"><span class="nav-icon room-icon" aria-hidden="true"></span> Biblioteca 3D</button>
             <button id="tab-trash" data-view="trash" role="tab" aria-selected="false" aria-controls="view-trash" type="button">Lixeira <span id="trash-count" class="trash-count">0</span></button>
           </nav>
           <div class="results-counter"><span id="visible-count" aria-live="polite">0</span><span> fichas exibidas</span></div>
@@ -119,7 +119,7 @@
         </div>
 
         <div id="active-subject" class="active-subject" hidden><span>Assunto catalográfico: <strong id="active-subject-label"></strong></span><button id="btn-clear-subject" type="button" class="subject-chip" aria-label="Remover filtro de assunto">Limpar ×</button></div>
-        <section id="view-catalog" class="view-panel" role="tabpanel" aria-labelledby="tab-catalog">
+        <section id="view-catalog" class="view-panel" role="tabpanel" aria-labelledby="tab-catalog" hidden>
           <div id="empty-state" class="empty-state">
             <div class="empty-illustration" aria-hidden="true"><span></span><span></span><span></span><span></span><i></i></div>
             <h2>Seu acervo começa aqui</h2>
@@ -132,7 +132,7 @@
           <details class="collection-overview editor-section"><summary>Coleções e volumes registrados</summary><div id="collections-grid" class="collections-grid"></div></details>
           <div id="shelves-grid" class="shelves-grid"></div>
         </section>
-        <section id="view-room" class="view-panel room-panel" role="tabpanel" aria-labelledby="tab-room" hidden>
+        <section id="view-room" class="view-panel room-panel" role="tabpanel" aria-labelledby="tab-room">
           <div class="room-controls">
             <label class="room-choice" for="room-collection">Localizar ala ou autor<select id="room-collection" aria-describedby="room-summary"></select></label>
             <div class="room-display-actions">
@@ -164,7 +164,7 @@
     </main>
 
     <footer class="site-footer">
-      <span>Book Lab · v0.7.3</span>
+      <span>Book Lab · v0.7.4</span>
       <span>Desenvolvido por thassio grisólia</span>
     </footer>
   </div>
@@ -187,6 +187,6 @@
   </dialog>
   <dialog id="history-dialog" class="book-dialog history-dialog" aria-labelledby="history-title"><header class="dialog-header"><div><span class="dialog-eyebrow">Arquivo histórico privado</span><h2 id="history-title">Conciliar a planilha de 2010</h2></div><button id="btn-history-close" type="button" class="icon-button" aria-label="Fechar">×</button></header><div class="book-editor"><p class="field-help">Confira cada sugestão. A planilha original não é alterada; registros sem correspondência vão para o arquivo histórico, nunca para o inventário físico. A importação não modifica empréstimos, capas ou quantidades.</p><div id="history-results"></div></div></dialog>
   <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
-  <script type="module" src="app.js?v=0.7.3"></script>
+  <script type="module" src="app.js?v=0.7.4"></script>
 </body>
 </html>
