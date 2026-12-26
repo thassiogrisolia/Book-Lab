@@ -4,6 +4,7 @@ import {buildCapturePanel,scanPending,evidenceSize} from './inventory.js?v=0.7.0
 import {coverURL,knownISBN,lookupKey,priorCover,rankCovers,batchLookup,exactBatchLookup,singleLookup,resolveAutomatic,selectedCover,recognizeCover,recognizedISBN,setGoogleBooksKey,COVER_ENGINE,containsEmail,bibliographicText,auditCoverSearch} from './covers.js?v=0.7.0';
 import { buildLibraryRoom, bookShape, planUniverseGallery, spineWidth, spineShape, spineTone, galleryCollection, gallerySegmentKey, galleryCabinetIdentity, galleryCabinetTitle, galleryRowLabel, indexGalleryRepeats } from './shelves.js?v=0.7.8';
 import {createCoverFrame,savedCrop,cropSource,normalizedCrop,portraitCrop,clearCoverFrameCache} from './cover-frame.js?v=0.6.4';
+import {reviewQueue,reviewConfidence,reviewCoverEdit} from './cover-review.js?v=0.7.10';
 import {syncDecision,sendDelay,retryDelay,permanentSyncError} from './sync-policy.js?v=0.6.3';
 
 const $ = id => document.getElementById(id);
@@ -68,7 +69,7 @@ const REVIEW_KINDS=['Aprovação da ficha','Campos incompletos','Curadoria de ca
 let store = new BookStore({persistence:false});
 let cloud = null, authUser = null, authEpoch = 0, remoteManifest = null, syncBusy = false, busyLabel = 'Processando…';
 let activeView = 'room', currentBook = null, creating = false, dirty = false;
-let historySession=null,capturePanel=null;
+let historySession=null,capturePanel=null,coverReviewSession=null;
 let roomName='', roomRepeatKey='', roomPerspective=true, selectedSpine=null, roomFlight=null;
 let toastTimer,coverScan=null,editorCoverSearch=null;
 let autoTimer=null,manifestStop=null,checkInFlight=false,forceManifestCheck=false,retryAt=0,failures=0,lastLocalChange=0,lastPush=0,autoBlocked='';
@@ -117,6 +118,7 @@ function setSignedIn(user) {
   for(const id of ['btn-sync-pull','btn-sync-push'])if($(id)){$(id).hidden=false;$(id).disabled=false;}
 }
 function clearPrivateUI() {
+  coverReviewSession=null;$('cover-review-content')?.replaceChildren();if($('cover-review-feedback'))$('cover-review-feedback').textContent='';
   coverScan?.abort();coverScan=null;editorCoverSearch?.abort();editorCoverSearch=null;brokenCoverUrls.clear();clearCoverFrameCache();
   if($('cover-progress'))$('cover-progress').textContent='';if($('btn-cover-stop'))$('btn-cover-stop').hidden=true;
   capturePanel?.cancel();capturePanel=null;historySession=null;$('history-results')?.replaceChildren();if($('history-file'))$('history-file').value='';
@@ -150,9 +152,9 @@ function clearAutoTimer(){if(autoTimer!==null)clearTimeout(autoTimer);autoTimer=
 function stopAutoSync(){clearAutoTimer();manifestStop?.();manifestStop=null;checkInFlight=false;forceManifestCheck=false;retryAt=0;failures=0;lastLocalChange=0;lastPush=0;autoBlocked='';}
 function setSyncBusy(busy,label='Processando…'){
   syncBusy=busy;busyLabel=label;if(busy)clearAutoTimer();
-  for(const id of ['btn-sync-pull','btn-sync-push','btn-import','btn-add-book','btn-logout','btn-save-book','btn-delete-book','btn-cover-scan','import-file','btn-history','btn-confirmed-corrections','history-file','btn-scan-next','btn-save-next'])if($(id))$(id).disabled=busy||!authUser;
+  for(const id of ['btn-sync-pull','btn-sync-push','btn-import','btn-add-book','btn-logout','btn-save-book','btn-delete-book','btn-cover-scan','btn-cover-review','import-file','btn-history','btn-confirmed-corrections','history-file','btn-scan-next','btn-save-next'])if($(id))$(id).disabled=busy||!authUser;
   for(const button of document.querySelectorAll('#trash-list button'))button.disabled=busy||!authUser;
-  updateSyncLabel();if(!busy)scheduleAutoSync();
+  updateCoverReviewButton();updateSyncLabel();if(!busy)scheduleAutoSync();
 }
 function updateSyncLabel(){
   const node=$('sync-status');if(!node)return;
@@ -164,11 +166,11 @@ function updateSyncLabel(){
   if(autoBlocked){node.textContent='Sincronização automática pausada — '+autoBlocked;return;}
   if(action==='check'){node.textContent='Nuvem indisponível — reconexão automática';return;}
   if(action==='pull'){node.textContent='Atualização na nuvem — '+(currentBook?'aguardando fechar a ficha':'recebimento automático');return;}
-  if(local.dirty){node.textContent='Alterações locais — envio automático '+(currentBook?'após fechar a ficha':'em breve');return;}
+  if(local.dirty){node.textContent='Alterações locais — envio automático '+(currentBook?'após fechar a ficha':coverReviewSession?'após fechar a revisão':'em breve');return;}
   node.textContent=revisionOf(remoteManifest)===null?'Nuvem privada — sem catálogo salvo':'Sincronizado com a nuvem privada · automático';
 }
 function sessionStill(epoch,uid){return authEpoch===epoch&&authUser?.uid===uid;}
-function automaticAllowed(){return !!authUser&&!syncBusy&&!currentBook&&!checkInFlight&&online()&&!autoBlocked;}
+function automaticAllowed(){return !!authUser&&!syncBusy&&!currentBook&&!coverReviewSession&&!checkInFlight&&online()&&!autoBlocked;}
 function delayForSend(){return sendDelay({now:Date.now(),lastEdit:lastLocalChange,lastPush,remoteUpdatedAt:remoteManifest?.updatedAt,packedLength:remoteManifest?.packedLength||0});}
 function scheduleAutoSync({check=false}={}){
   if(check)forceManifestCheck=true;
@@ -544,6 +546,7 @@ function updateStats() {
   const values={total:stats.total,confirmed:stats.confirmed,covers:books.filter(book=>!!coverImage(book)).length,pending:books.filter(needsReview).length};
   for(const [key,value] of Object.entries(values)) {const node=$('stats-'+key);if(node)node.textContent=String(value??0);}
   if($('cover-summary'))$('cover-summary').textContent=books.length?`${books.filter(b=>!!coverImage(b)).length} digitais · ${books.filter(b=>!coverImage(b)).length} a localizar`:'';
+  updateCoverReviewButton();
   if($('inventory-summary'))$('inventory-summary').textContent=books.length?`${stats.quantitySum} exemplares informados (quantidade não homologada) · ${books.filter(physicalChecked).length} fichas conferidas fisicamente · ${books.filter(researchDone).length} com pesquisa registrada · ${books.filter(loan).length} emprestados`:'';
   if($('btn-history-archive'))$('btn-history-archive').hidden=!store.meta?.historical2010?.rows?.length;
   if($('scan-summary'))$('scan-summary').textContent=books.length?`${books.filter(b=>!scanPending(b)).length} de ${books.length} fichas conferidas na digitalização · ${books.filter(scanPending).length} pendentes`:'';
@@ -1045,6 +1048,79 @@ async function smartCovers(){
     }
   }catch(error){if(sessionStill(epoch,uid)){await save().catch(()=>{});toast('Busca interrompida: '+error.message,'error');}}
   finally{if(sessionStill(epoch,uid)){coverScan=null;$('btn-cover-stop').hidden=true;setSyncBusy(false);refreshFilters();render();}}
+}
+function updateCoverReviewButton(){
+  const button=$('btn-cover-review');if(!button)return;
+  if(!authUser){button.textContent='Revisar capas sugeridas';button.disabled=true;return;}
+  const count=reviewQueue(store.activeBooks,coverImage).length;
+  button.textContent='Revisar capas sugeridas ('+count+')';button.disabled=syncBusy||!count;
+}
+function openCoverReview(){
+  if(!authUser||syncBusy||currentBook||coverReviewSession)return;
+  const dialog=$('cover-review-dialog');if(!dialog)return;
+  coverReviewSession={epoch:authEpoch,uid:authUser.uid,skipped:new Set(),currentId:null,approved:0,rejected:0,working:false};
+  $('cover-review-query').value='';$('cover-review-confidence').value='';$('cover-review-isbn').checked=false;
+  $('cover-review-feedback').textContent='';clearAutoTimer();updateSyncLabel();
+  drawCoverReview();dialog.showModal();
+}
+function reviewButton(label,kind='outline'){
+  const b=el('button','button button-'+kind,label);b.type='button';return b;
+}
+function drawCoverReview(){
+  const s=coverReviewSession,body=$('cover-review-content');if(!s||!body||!sessionStill(s.epoch,s.uid))return;
+  const all=reviewQueue(store.activeBooks,coverImage);
+  const queue=reviewQueue(store.activeBooks,coverImage,{query:$('cover-review-query').value,confidence:$('cover-review-confidence').value,isbnOnly:$('cover-review-isbn').checked,skipped:s.skipped});
+  const entry=queue.find(e=>e.id===s.currentId)||queue[0];s.currentId=entry?.id||null;
+  $('cover-review-count').textContent=all.length+' fichas com sugestões · '+queue.length+' nesta fila · '+s.approved+' aprovadas · '+s.rejected+' imagens rejeitadas';
+  $('cover-review-skip').disabled=!entry||s.working;$('cover-review-restart').hidden=!s.skipped.size;
+  body.replaceChildren();
+  if(!entry){body.append(el('p','empty-message',all.length?'Nenhuma outra ficha nestes filtros. Altere os filtros ou reveja os livros pulados.':'Não há mais fichas com alternativas disponíveis.'));return;}
+  const book=entry.book,meta=el('section','cover-review-book');
+  const reference=originalFront(book);
+  if(reference){const box=el('div','cover-review-reference');const img=el('img');img.src=reference;img.alt='Fotografia frontal de referência do exemplar';box.append(img,el('span','field-help','Foto privada de referência'));meta.append(box);}
+  const info=el('div','cover-review-book-info');
+  info.append(el('h3','',title(book)),el('p','',authors(book)||'Autoria a confirmar'));
+  for(const [label,value] of [['ISBN',knownISBN(book)||'A confirmar'],['Editora',publisher(book)||'A confirmar'],['Ano',book.edition?.year],['Volume',book.work?.volume],['Coleção / universo',[collection(book),universe(book)].filter(Boolean).join(' · ')],['Localização / ficha',[local(book),bookId(book)].join(' · ')]])if(clean(value))info.append(el('p','field-help',label+': '+value));
+  meta.append(info);body.append(meta);
+  const grid=el('div','cover-choice-grid cover-review-grid');
+  const labels={strong:'Correspondência forte',isbn:'ISBN compatível — conferir edição',suggestion:'Sugestão — edição a conferir',divergent:'Dados divergentes'};
+  for(const row of entry.rows){
+    const card=el('article','cover-choice'),media=el('div','cover-choice-media'),info=el('div','cover-choice-info');
+    const approve=reviewButton('Aprovar e avançar','primary'),reject=reviewButton('Rejeitar imagem','quiet');approve.disabled=true;
+    const img=el('img');img.alt='Capa sugerida: '+(row.title||title(book));img.referrerPolicy='no-referrer';img.loading='lazy';
+    img.onload=()=>{const ratio=img.naturalWidth/img.naturalHeight;approve.disabled=!(img.naturalWidth>=40&&img.naturalHeight>=55&&ratio>=.32&&ratio<=1.12)||s.working;};
+    img.onerror=()=>{media.textContent='Imagem indisponível';approve.disabled=true;};img.src=row.url;media.append(img);
+    info.append(el('strong','',row.title||title(book)),el('p','field-help',row.source||'Fonte não informada'));
+    const details=[...list(row.isbns),...list(row.publishers),...list(row.years),...list(row.languages)].filter(Boolean).join(' · ');if(details)info.append(el('p','field-help',details));
+    const level=reviewConfidence(row);info.append(el('p',level==='strong'||level==='isbn'?'cover-match-good':'cover-match-warning',labels[level]));
+    for(const evidence of list(row.evidence))info.append(el('p','field-help',evidence));
+    if(coverURL(row.page))addLink(info,'Fonte',row.page);
+    approve.onclick=()=>{if(approve.disabled||s.working)return;if(row.blocking&&!confirm('Os dados desta imagem divergem da ficha. Você confirma que verificou a capa da edição física?'))return;void saveCoverReview(s,entry.id,row,'approve');};
+    reject.onclick=()=>{if(!s.working)void saveCoverReview(s,entry.id,row,'reject');};
+    card.append(media,info,approve,reject);grid.append(card);
+  }
+  body.append(grid);
+}
+async function saveCoverReview(s,id,row,action){
+  if(coverReviewSession!==s||s.working||syncBusy||!sessionStill(s.epoch,s.uid))return;
+  const localStore=store,book=localStore.activeBooks.find(b=>bookId(b)===id);if(!book)return;
+  const feedback=$('cover-review-feedback'),priorBooks=localStore.books.slice(),priorMeta=localStore.meta;
+  let saved=false;
+  try{
+    const edited=reviewCoverEdit(book,row,action,coverImage);
+    s.working=true;for(const button of $('cover-review-dialog').querySelectorAll('button,input,select'))button.disabled=true;
+    feedback.textContent='Salvando…';setSyncBusy(true,'Salvando revisão de capa…');
+    markCloudDirty();await localStore.upsert(edited);saved=true;
+  }catch(error){localStore.books=priorBooks;localStore.meta=priorMeta;if(sessionStill(s.epoch,s.uid))feedback.textContent='Não foi possível salvar: '+error.message;}
+  finally{
+    if(sessionStill(s.epoch,s.uid)&&coverReviewSession===s){
+      s.working=false;setSyncBusy(false);
+      for(const id of ['cover-review-close','cover-review-query','cover-review-confidence','cover-review-isbn','cover-review-restart'])$(id).disabled=false;
+      if(saved){if(action==='approve'){s.approved++;s.currentId=null;}else{s.rejected++;}
+        feedback.textContent=action==='approve'?'Capa aprovada e salva.':'Imagem rejeitada e salva.';refreshFilters();render();}
+      drawCoverReview();
+    }
+  }
 }
 function draftAdopt(book,candidate,mode){
   if(currentBook!==book)return;
@@ -1569,6 +1645,13 @@ async function init(){
   $('btn-export-csv')?.addEventListener('click',()=>exportFile('csv'));
   $('btn-add-book')?.addEventListener('click',()=>openBook());
   $('btn-cover-scan')?.addEventListener('click',smartCovers);
+  $('btn-cover-review')?.addEventListener('click',openCoverReview);
+  $('cover-review-close')?.addEventListener('click',()=>{if(!coverReviewSession?.working)$('cover-review-dialog')?.close();});
+  $('cover-review-dialog')?.addEventListener('cancel',e=>{if(coverReviewSession?.working)e.preventDefault();});
+  $('cover-review-dialog')?.addEventListener('close',()=>{if(!$('cover-review-dialog')?.open){coverReviewSession=null;$('cover-review-content')?.replaceChildren();scheduleAutoSync();}});
+  for(const id of ['cover-review-query','cover-review-confidence','cover-review-isbn'])$(id)?.addEventListener(id==='cover-review-query'?'input':'change',()=>{if(coverReviewSession&&!coverReviewSession.working){coverReviewSession.currentId=null;drawCoverReview();}});
+  $('cover-review-skip')?.addEventListener('click',()=>{const s=coverReviewSession;if(!s||s.working||!s.currentId)return;s.skipped.add(s.currentId);s.currentId=null;drawCoverReview();});
+  $('cover-review-restart')?.addEventListener('click',()=>{const s=coverReviewSession;if(!s||s.working)return;s.skipped.clear();s.currentId=null;drawCoverReview();});
   $('btn-scan-next')?.addEventListener('click',startScan);
   $('btn-history')?.addEventListener('click',()=>{if(authUser&&!syncBusy)$('history-file')?.click();});
   $('btn-history-archive')?.addEventListener('click',()=>void openHistory(null));

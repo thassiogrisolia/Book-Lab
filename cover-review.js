@@ -1,0 +1,45 @@
+import {coverURL,knownISBN,lookupKey,priorCover,rankCovers,selectedCover} from './covers.js?v=0.7.0';
+const texts=v=>Array.isArray(v)?v.map(String).filter(Boolean):v?[String(v)]:[];
+const norm=v=>String(v??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().trim();
+const id=b=>String(b?.id||b?.codigo||'');
+export function reviewCandidates(book){
+  const media=book?.media||{},cached=media.coverSearch;
+  const rejected=new Set(texts(media.rejectedCoverUrls).map(coverURL));
+  const rows=[priorCover(book),...(cached?.key===lookupKey(book)&&Array.isArray(cached.candidates)?cached.candidates:[])].filter(Boolean);
+  return rankCovers(book,rows).filter(row=>!row.rejected&&!rejected.has(row.url));
+}
+export function reviewEligible(book,hasCover){
+  return !book?.workflow?.trashedAt&&!hasCover(book)&&!book?.media?.cleanCoverData&&book?.media?.digitalCover?.mode!=='manual';
+}
+export function reviewConfidence(row){
+  return row.blocking?'divergent':row.autoEligible?'strong':row.exactISBN?'isbn':'suggestion';
+}
+export function reviewQueue(books,hasCover,{query='',confidence='',isbnOnly=false,skipped=new Set()}={}){
+  const q=norm(query),compact=q.replace(/[^0-9x]/g,'');
+  const entries=[];
+  for(const b of books){
+    if(!reviewEligible(b,hasCover)||skipped.has(id(b)))continue;
+    const isbn=knownISBN(b),hay=norm([b.work?.title,b.titulo,...texts(b.work?.authors),b.autor_ou_credito,b.work?.collection,b.work?.universe,b.colecao,b.edition?.publisher,isbn,id(b)].join(' '));
+    if(q&&!hay.includes(q)&&!(compact.length>=10&&isbn===compact))continue;
+    if(isbnOnly&&!isbn)continue;
+    const all=reviewCandidates(b),rows=confidence?all.filter(row=>reviewConfidence(row)===confidence):all;
+    if(rows.length)entries.push({id:id(b),book:b,rows});
+  }
+  const priority=e=>Math.max(...e.rows.map(r=>({strong:4,isbn:3,suggestion:2,divergent:1})[reviewConfidence(r)]));
+  return entries.sort((a,b)=>priority(b)-priority(a)||String(a.book.work?.title||a.book.titulo||'').localeCompare(String(b.book.work?.title||b.book.titulo||''),'pt-BR')||a.id.localeCompare(b.id));
+}
+export function reviewCoverEdit(book,candidate,action,hasCover){
+  if(!reviewEligible(book,hasCover))throw new Error('Esta ficha já possui capa protegida ou não está disponível.');
+  const row=reviewCandidates(book).find(r=>r.url===candidate.url);
+  if(!row)throw new Error('Esta alternativa não está mais disponível.');
+  const next=JSON.parse(JSON.stringify(book));next.media={...next.media};
+  if(action==='reject'){
+    next.media.rejectedCoverUrls=[...new Set([...texts(next.media.rejectedCoverUrls),row.url])];
+    return next;
+  }
+  if(action!=='approve')throw new Error('Ação inválida.');
+  next.media.digitalCover={...selectedCover(row,'manual'),lookupKey:lookupKey(book)};
+  next.media.coverStatus='Capa digital selecionada';next.media.coverType='Capa digital';next.media.coverSource=row.source||'Fonte informada';
+  next.workflow={...next.workflow,coverApproval:'Aprovado'};
+  return next;
+}
