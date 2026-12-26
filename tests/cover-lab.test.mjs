@@ -295,3 +295,16 @@ test('recover a tapered stripe with one common corner',()=>{
  const q=checkLateralEdges(frame,box(30,110,224,280));
  assert.ok(Math.abs(q[1].x-224)<4&&Math.abs(q[2].x-258)<5);
 });
+
+test('recover a dark sideways strip with one low-contrast rail',()=>{
+ const src=scene((x,y)=>x>=35&&x<=260&&y>=120&&y<=280);
+ // Suppress the lower rail beyond the internal line.
+ for(let y=280;y<400;y++)for(let x=35;x<64;x++)src.data[4*(y*300+x)]=190;
+ const q=checkLateralEdges(src,box(64,120,260,280));
+ assert.ok(Math.abs(q[0].x-35)<5&&Math.abs(q[3].x-35)<5);
+});
+test('a seam continuing across the background is not a book edge',()=>{
+ const src=scene((x,y)=>x>=35&&x<=260&&(x<64||y>=120&&y<=280));
+ const q=box(64,120,260,280);
+ assert.equal(checkLateralEdges(src,q),q);
+});
