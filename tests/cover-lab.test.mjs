@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {checkUpperEdge,contrastCorners,detectCoverCorners,rectifyPixels,reviewPair} from '../cover-lab.js';
+import {outlineProposal,checkUpperEdge,contrastCorners,detectCoverCorners,rectifyPixels,reviewPair} from '../cover-lab.js';
 const data=Uint8ClampedArray.from({length:64*64*4},(_,i)=>i%4===0?(i/4)%64:i%4===1?Math.floor(i/256):255);
 const source={data,width:64,height:64};
 const q=[{x:10,y:5},{x:52,y:8},{x:58,y:60},{x:3,y:58}];
@@ -128,4 +128,22 @@ test('do not expand to unrelated horizontal background line',()=>{
  const src=scene((x,y)=>y<50||x>=40&&x<=260&&y>=80&&y<=360);
  const q=[{x:40,y:80},{x:260,y:80},{x:260,y:360},{x:40,y:360}];
  assert.equal(checkUpperEdge(src,q),q);
+});
+
+test('whole outline supports sideways covers with a busy interior',()=>{
+ const src=scene((x,y)=>x>26&&x<270&&y>106&&y<277);
+ for(let y=111;y<271;y++)for(let x=32;x<264;x++){
+  const p=4*(y*300+x);
+  src.data[p+1]=(x*13+y*7)%230;
+ }
+ const q=outlineProposal(src);
+ assert.ok(q&&Math.abs(q[0].x-26)<5&&Math.abs(q[2].y-277)<5);
+});
+test('whole outline rejects missing side and nested frames',()=>{
+ assert.equal(outlineProposal(scene((x,y)=>x<240&&y>45&&y<365)),null);
+ assert.equal(outlineProposal(scene((x,y)=>x>25&&x<275&&y>30&&y<370&&!(x>55&&x<245&&y>60&&y<340))),null);
+});
+test('whole outline supports dark covers against light background',()=>{
+ const q=outlineProposal(scene((x,y)=>x<35||x>250||y<70||y>360));
+ assert.ok(q&&Math.abs(q[1].x-250)<5&&Math.abs(q[0].y-70)<5);
 });
