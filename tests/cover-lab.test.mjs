@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {detectPreview,reportRow,checkLateralEdges,runBatch,setupMarks,restoreMarks,markLabel,cornerError,validMarks,compareOutlines,outlineProposal,checkUpperEdge,contrastCorners,detectCoverCorners,rectifyPixels,reviewPair} from '../cover-lab.js';
+import {refineOutline,detectPreview,reportRow,checkLateralEdges,runBatch,setupMarks,restoreMarks,markLabel,cornerError,validMarks,compareOutlines,outlineProposal,checkUpperEdge,contrastCorners,detectCoverCorners,rectifyPixels,reviewPair} from '../cover-lab.js';
 const data=Uint8ClampedArray.from({length:64*64*4},(_,i)=>i%4===0?(i/4)%64:i%4===1?Math.floor(i/256):255);
 const source={data,width:64,height:64};
 const q=[{x:10,y:5},{x:52,y:8},{x:58,y:60},{x:3,y:58}];
@@ -307,4 +307,16 @@ test('a seam continuing across the background is not a book edge',()=>{
  const src=scene((x,y)=>x>=35&&x<=260&&(x<64||y>=120&&y<=280));
  const q=box(64,120,260,280);
  assert.equal(checkLateralEdges(src,q),q);
+});
+
+test('recover outer edge beyond a weak inner strip without annotations',()=>{
+ const frame=scene((x,y)=>x>=42&&x<=255&&y>=45&&y<=360);
+ const proposal=refineOutline(frame,box(70,45,255,360));
+ assert.ok(proposal);
+ assert.ok(cornerError(box(42,45,255,360),proposal)<.03);
+});
+test('do not infer multiple missing sides or blank contours',()=>{
+ assert.equal(refineOutline(scene(()=>false),box(50,40,250,350)),null);
+ const frame=scene((x,y)=>x>=42&&x<=255&&y>=45&&y<=360);
+ assert.equal(refineOutline(frame,box(70,45,225,360)),null);
 });
