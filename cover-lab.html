@@ -9,6 +9,9 @@ body{background:#111724;color:#edf3ff;font:16px/1.5 system-ui;margin:4vw auto;pa
 <details open><summary style="cursor:pointer;color:#8de1d6;padding:12px">Testar várias capas juntas</summary>
 <label>Selecione as fotos juntas. O teste repete a primeira ao final e não altera o acervo.
 <input id="batch" type="file" accept="image/*" multiple></label><p id="summary" role="status"></p>
+<p>Clique na miniatura para marcar os cantos reais. O desvio compara o canto mais distante com o lado menor da capa. Quanto menor, melhor.</p>
+<button id="marks-out">Exportar cantos</button> Importar <input type="file" id="marks-in" accept=".json"> <span id="mark-info"></span>
+<dialog id="editor" style="background:#202b3f;color:white"><canvas id="detail" width="0" style="cursor:crosshair;width:auto;height:auto;max-width:80vw;max-height:68vh;margin:auto"></canvas><p id="hint"></p><form method="dialog"><button type="button" id="commit-marks">Usar referência</button> <button>Cancelar</button></form></dialog>
 <main id="grid" style="grid-template-columns:repeat(auto-fit,minmax(min(185px,100%),1fr))"></main></details><main><section><h2>1 · Foto privada</h2><input id="source" aria-label="Foto" type="file" accept="image/*"><div><canvas id="photo" width="0"></canvas><span id="marks"></span></div></section>
 <section><h2>2 · Referência</h2><p>Confira o recorte automático. Se faltar ou estiver errado, marque os quatro cantos na foto.</p><canvas id="crop" width="0"></canvas></section>
 <section><h2>3 · Recriação</h2><input id="drawing" aria-label="Arte recriada" type="file" accept="image/*"><div><canvas id="art" width="0"></canvas></div></section></main>
