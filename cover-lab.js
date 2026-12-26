@@ -380,10 +380,13 @@ async function runBatch(input){
      const hash=await crypto.subtle.digest('SHA-256',await file.arrayBuffer());
      const id=Array.from(new Uint8Array(hash),b=>b.toString(16).padStart(2,'0')).join('');
      const title=label.textContent;
+     const base=preview.getImageData(0,0,thumb.width,thumb.height);
      const paint=()=>{
       const q=references.get(id);
       const error=q&&points?cornerError(q.map(p=>({x:p.x*w,y:p.y*h})),points):null;
-      label.textContent=title+(q?(error==null?' · sem seleção':' · desvio '+(error*100).toFixed(1)+'%'):'');
+      preview.putImageData(base,0,0);
+      if(q)drawReference(preview,restoreMarks(q,thumb.width,thumb.height));
+      label.textContent=markLabel(title,q,error);
      };
      measurements.set(label,paint);paint();
      thumb.style.cursor='zoom-in';thumb.onclick=()=>editMarks(file,id);
@@ -582,9 +585,11 @@ async function editMarks(file,id){
  const el=id=>document.getElementById(id),dialog=el('editor'),canvas=el('detail');
  const img=await createImageBitmap(file);
  canvas.width=img.width;canvas.height=img.height;
- const ctx=canvas.getContext('2d'),points=[];
+ const ctx=canvas.getContext('2d'),points=restoreMarks(references.get(id),canvas.width,canvas.height);
+ let saved=points.length===4;
  function draw(){
   ctx.drawImage(img,0,0);
+  el('commit-marks').disabled=true;
   if(points.length===4){
    const q=orderCorners(points);
    if(!q){points.length=0;el('hint').textContent='Marque quatro cantos distintos.';return;}
@@ -594,11 +599,12 @@ async function editMarks(file,id){
   for(const p of points){
    ctx.beginPath();ctx.arc(p.x,p.y,canvas.width/110,0,2*Math.PI);ctx.fillStyle='#00ffbc';ctx.fill();ctx.strokeStyle='#111';ctx.lineWidth=canvas.width/500;ctx.stroke();
   }
-  el('hint').textContent=points.length+'/4 cantos · Clique novamente para recomeçar.';
+  el('hint').textContent=saved?'Referência salva · Clique na foto para remarcar. Cancelar mantém os pontos anteriores.':points.length===4?'4/4 · Clique em Usar referência para salvar.':points.length+'/4 cantos · Marque os cantos restantes.';
   el('commit-marks').disabled=points.length!==4;
  }
  canvas.onclick=e=>{
   const b=canvas.getBoundingClientRect();
+  saved=false;
   if(points.length===4)points.length=0;
   points.push({x:(e.clientX-b.left)*canvas.width/b.width,y:(e.clientY-b.top)*canvas.height/b.height});draw();
  };
@@ -610,4 +616,26 @@ async function editMarks(file,id){
  };
  dialog.onclose=()=>{img.close();canvas.width=0;};
  draw();dialog.showModal();
+}
+
+export function restoreMarks(q,w,h){
+ return q?q.map(({x,y})=>({x:x*w,y:y*h})):[];
+}
+export function markLabel(title,q,error){
+ if(!q)return title;
+ return title+' · Manual ✓'+(error==null?' · sem recorte automático':' · desvio '+(error*100).toFixed(1)+'%');
+}
+function drawReference(ctx,points){
+ const q=orderCorners(points);
+ if(!q)return;
+ ctx.save();
+ ctx.beginPath();
+ for(const p of q)ctx.lineTo(p.x,p.y);
+ ctx.closePath();ctx.strokeStyle='#102439';ctx.lineWidth=6;ctx.stroke();
+ ctx.strokeStyle='#50caff';ctx.lineWidth=3;ctx.stroke();
+ for(const p of q){
+  ctx.beginPath();ctx.arc(p.x,p.y,6,0,2*Math.PI);
+  ctx.fillStyle='#50caff';ctx.fill();ctx.strokeStyle='#102439';ctx.lineWidth=2;ctx.stroke();
+ }
+ ctx.restore();
 }
