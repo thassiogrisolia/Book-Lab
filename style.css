@@ -496,3 +496,10 @@ select { width: 100%; min-height: 44px; padding: 10px 27px 10px 12px; border: 1p
 .gallery-row .gallery-segment{align-self:flex-end;gap:0}
 .gallery-row .gallery-segment-books{align-items:flex-end}
 @media(max-width:800px){.gallery-cabinet-header h2{font-size:16px}.gallery-row-plaque{font-size:9px}}
+
+.book-title-translation{font:400 14px/1.25 var(--serif);color:#d9c79e;margin-top:4px}
+.gallery-translated-title{font:600 18px/1.2 var(--serif);color:#ecd8a8;margin:0 0 4px;overflow-wrap:anywhere}
+.gallery-translation-note{font-size:11px;color:#c0b69b;margin:0 0 8px}
+.correction-input{display:block;width:100%;min-height:130px;border:1px solid var(--line);border-radius:5px;padding:10px;color:var(--ink);background:#1b241b;font:12px/1.45 monospace;resize:vertical;margin:8px 0 12px}
+#correction-preview .history-row{margin:5px 0}
+#correction-dialog .book-editor{max-height:65dvh;overflow:auto}

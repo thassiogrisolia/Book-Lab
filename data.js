@@ -93,6 +93,8 @@ export function normalizeBook(input) {
     title: str(ownField(work, 'title', first(r.titulo, r.title))),
     subtitle: str(ownField(work, 'subtitle', first(r.subtitulo, r.subtitle))),
     originalTitle: str(ownField(work, 'originalTitle', first(r.titulo_original, r.originalTitle))),
+    titleTranslation: str(ownField(work,'titleTranslation',first(r.titulo_traduzido,r.titleTranslation))),
+    titleTranslationNote: str(ownField(work,'titleTranslationNote',first(r.nota_titulo_traduzido,r.titleTranslationNote))),
     originalYear: str(ownField(work,'originalYear',first(r.ano_original,''))),
     translator: cleanStrings(ownField(work,'translator',first(r.tradutores,r.tradutor,r.traducao))),
     authors: cleanStrings(ownField(work, 'authors', first(r.autores, r.autor_ou_credito, r.author))),
@@ -169,7 +171,7 @@ export function normalizeBook(input) {
     work: newWork, edition: newEdition, ownership: newOwnership, media: newMedia,
     candidate: newCandidate, workflow: newWorkflow, provenance: newProvenance, raw: original,
     // Compatibility aliases keep prior Book Lab imports and exports usable.
-    local, titulo: newWork.title, subtitulo: newWork.subtitle, titulo_original: newWork.originalTitle,
+    local, titulo: newWork.title, subtitulo: newWork.subtitle, titulo_original: newWork.originalTitle, titulo_traduzido:newWork.titleTranslation, nota_titulo_traduzido:newWork.titleTranslationNote,
     autor_ou_credito: textList(newWork.authors), idioma_referencia: newWork.language,
     assuntos: newWork.subjects, generos: newWork.genres, colecao: newWork.collection, universo: newWork.universe,
     volume: newWork.volume, grupo: newWork.group, sinopse: newWork.synopsis,
@@ -235,7 +237,7 @@ export function filterBooks(books, filters = {}) {
   const matches = (actual, requested) => wildcard(requested) || searchable(actual) === searchable(requested);
   let result = (Array.isArray(books) ? books : []).filter(book => {
     const w = obj(book.work), e = obj(book.edition), m = obj(book.media), wf = obj(book.workflow);
-    const haystack = searchable([book.id, getBookTitle(book), getBookAuthor(book), getBookPublisher(book), getBookLocal(book), getBookGroup(book), e.isbn13, e.isbn10, e.isbnReference, e.year, e.cdd, e.cdu, w.originalYear, textList(w.translator), w.originalTitle, w.subtitle, w.collection, w.universe, w.volume, textList(w.subjects), textList(w.genres), wf.notes].join(' '));
+    const haystack = searchable([book.id, getBookTitle(book), getBookAuthor(book), getBookPublisher(book), getBookLocal(book), getBookGroup(book), e.isbn13, e.isbn10, e.isbnReference, e.year, e.cdd, e.cdu, w.originalYear, textList(w.translator), w.originalTitle, w.titleTranslation, w.subtitle, w.collection, w.universe, w.volume, textList(w.subjects), textList(w.genres), wf.notes].join(' '));
     if (!query.every(word => haystack.includes(word))) return false;
     if (!matches(getBookLocal(book), first(f.local, f.location))) return false;
     if (!matches(getBookGroup(book), f.group)) return false;
@@ -507,7 +509,7 @@ function csvValue(value) {
 }
 const CSV_COLUMNS = [
   ['Código', b=>b.id],['Localização',getBookLocal],['Posição',b=>b.ownership.position],['Quantidade de exemplares',b=>b.ownership.quantity],
-  ['Título',getBookTitle],['Subtítulo',b=>b.work.subtitle],['Título original',b=>b.work.originalTitle],['Ano original',b=>b.work.originalYear],['Autores/créditos',b=>b.work.authors],['Tradutor(es)',b=>b.work.translator],
+  ['Título',getBookTitle],['Subtítulo',b=>b.work.subtitle],['Título original',b=>b.work.originalTitle],['Título traduzido (informativo)',b=>b.work.titleTranslation],['Nota da tradução do título',b=>b.work.titleTranslationNote],['Ano original',b=>b.work.originalYear],['Autores/créditos',b=>b.work.authors],['Tradutor(es)',b=>b.work.translator],
   ['Editora',getBookPublisher],['Selo',b=>b.edition.imprint],['Cidade',b=>b.edition.city],['País',b=>b.edition.country],
   ['Edição',b=>b.edition.edition],['Impressão',b=>b.edition.printing],['Ano',b=>b.edition.year],['ISBN referência',b=>b.edition.isbnReference],
   ['ISBN-10',b=>b.edition.isbn10],['ISBN-13',b=>b.edition.isbn13],['ISSN',b=>b.edition.issn],['Páginas',b=>b.edition.pages],
@@ -533,4 +535,66 @@ export function downloadText(filename, content, mime = 'text/plain;charset=utf-8
   const a = document.createElement('a'); a.href = href; a.download = filename; a.style.display='none';
   document.body.appendChild(a); a.click(); a.remove();
   setTimeout(()=>URL.revokeObjectURL(href), 2000);
+}
+
+
+/** Private, explicit corrections. Nothing is seeded in the public site.
+ * Only a narrow whitelist of user-confirmed metadata fields may be edited. */
+const correctionFields=new Set(['ownership.status','ownership.loan.status','work.titleTranslation','work.titleTranslationNote','work.universe','work.collection','work.collectionRole','work.group']);
+const correctionToken=value=>searchable(value).replace(/[^\p{L}\p{N}]+/gu,' ').trim();
+const correctionAuthor=value=>correctionToken(value).replace(/\s+/g,'');
+const correctionStatuses=new Set(['No acervo','Emprestado','Ausente','Sem localização confirmada']);
+function correctionSet(target,changes){
+  if(!changes||typeof changes!=='object'||Array.isArray(changes)||!Object.keys(changes).length)throw new Error('Correção sem campos.');
+  for(const [path,value] of Object.entries(changes)){
+    if(!correctionFields.has(path)||typeof value!=='string'||value.length>500)throw new Error('Campo de correção inválido: '+path);
+    if(path.startsWith('ownership.')&&!correctionStatuses.has(value))throw new Error('Situação de exemplar inválida.');
+    const keys=path.split('.');let node=target;
+    for(const k of keys.slice(0,-1)){if(!node[k]||typeof node[k]!=='object')node[k]={};node=node[k];}
+    node[keys.at(-1)]=value;
+  }
+}
+export function planConfirmedCorrections(books=[],patch){
+  if(patch?.format!=='book-lab-corrections-v1'||!Array.isArray(patch.operations)||!patch.operations.length||patch.operations.length>20)throw new Error('Pacote de correções inválido.');
+  const result=books.slice(),summary=[];
+  for(const op of patch.operations){
+    if(!op||!['set','ensure'].includes(op.op))throw new Error('Operação de correção inválida.');
+    let index=-1,created=false,prior,draft;
+    if(op.op==='set'){
+      index=result.findIndex(b=>b.id===op.id);
+      if(index<0)throw new Error('Ficha não encontrada: '+str(op.id));
+      prior=result[index];
+      if(isTrashed(prior))throw new Error('Ficha na lixeira: '+prior.id+'. Restaure antes de corrigir.');
+      if(!str(op.expectTitle)||correctionToken(getBookTitle(prior))!==correctionToken(op.expectTitle))throw new Error('Título da ficha '+prior.id+' não corresponde ao esperado.');
+      draft=clone(prior);
+    }else{
+      const name=str(op.title),authorName=str(op.author),wanted=correctionToken(name),who=correctionAuthor(authorName);
+      if(!wanted||!who||name.length>200||authorName.length>200||!/^BL-[A-Za-z0-9-]{3,80}$/.test(str(op.createId)))throw new Error('Dados de inclusão insuficientes.');
+      const excluded=Array.isArray(op.excludeTitleIncludes)?op.excludeTitleIncludes.filter(v=>typeof v==='string').map(correctionToken).filter(Boolean):[];
+      const titleMatches=b=>{const t=correctionToken(getBookTitle(b));return !excluded.some(v=>t.includes(v))&&(t===wanted||!!op.matchPrefix&&t.startsWith(wanted+' '));};
+      const authorMatches=b=>arr(b.work?.authors).some(a=>correctionAuthor(a)===who);
+      const matches=result.filter(b=>titleMatches(b)&&authorMatches(b));
+      if(matches.length>1)throw new Error('Mais de uma ficha pode corresponder a '+name+'. Confira manualmente antes de corrigir.');
+      if(matches.length===1){
+        prior=matches[0];index=result.indexOf(prior);
+        if(isTrashed(prior))throw new Error('A obra '+name+' está na lixeira. Restaure antes de corrigir.');
+        if(op.changes?.['ownership.status']&&Number(prior.ownership?.quantity)>1)throw new Error('A ficha de '+name+' possui vários exemplares; confirme a situação de cada um manualmente.');
+        draft=clone(prior);
+      }else{
+        if(result.some(b=>titleMatches(b)&&!arr(b.work?.authors).filter(Boolean).length))throw new Error('Existe uma ficha semelhante sem autor confirmado: '+name+'. Confira antes de criar outra.');
+        if(result.some(b=>b.id===op.createId))throw new Error('Código de inclusão já utilizado.');
+        draft={id:op.createId,work:{title:name,authors:[authorName]},edition:{},ownership:{quantity:1},workflow:{approval:'Pendente',editionStatus:'Edição a conferir',notes:str(op.createNote).slice(0,500)},media:{},provenance:{},candidate:{}};
+        created=true;
+      }
+    }
+    correctionSet(draft,op.changes);
+    const updated=normalizeBook(draft),paths=Object.keys(op.changes).filter(path=>!prior||JSON.stringify(path.split('.').reduce((node,k)=>node?.[k],prior))!==JSON.stringify(path.split('.').reduce((node,k)=>node?.[k],updated)));
+    if(created||paths.length){
+      updated.workflow.userEdits=cleanStrings([...arr(prior?.workflow?.userEdits),...paths,...(created?['work.title','work.authors','ownership.quantity','workflow.notes']:[])]);
+      updated.workflow.updatedAt=new Date().toISOString();
+      if(created)result.push(updated);else result[index]=updated;
+    }
+    summary.push({id:updated.id,title:getBookTitle(updated),author:getBookAuthor(updated),created,changed:paths.length,paths,changes:paths.map(path=>({path,from:prior?path.split('.').reduce((node,k)=>node?.[k],prior):'',to:path.split('.').reduce((node,k)=>node?.[k],updated)}))});
+  }
+  return {books:result,summary,changed:summary.filter(x=>x.created||x.changed).length};
 }

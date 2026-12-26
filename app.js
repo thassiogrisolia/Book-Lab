@@ -1,8 +1,8 @@
-import { BookStore, filterBooks, getStats, getCollections, downloadText, isApproved, getConfirmedCover, normalizeISBN, normalizeBook } from './data.js?v=0.7.0';
+import { BookStore, filterBooks, getStats, getCollections, downloadText, isApproved, getConfirmedCover, normalizeISBN, normalizeBook, planConfirmedCorrections } from './data.js?v=0.7.8';
 import {readHistoricalWorkbook,reconcilePlan,fieldComparison,applyHistorical} from './historical.js?v=0.7.0';
 import {buildCapturePanel,scanPending,evidenceSize} from './inventory.js?v=0.7.0';
 import {coverURL,knownISBN,lookupKey,priorCover,rankCovers,batchLookup,exactBatchLookup,singleLookup,resolveAutomatic,selectedCover,recognizeCover,recognizedISBN,setGoogleBooksKey,COVER_ENGINE,containsEmail,bibliographicText,auditCoverSearch} from './covers.js?v=0.7.0';
-import { buildLibraryRoom, bookShape, planThematicGallery, spineWidth, spineShape, spineTone, galleryCollection, gallerySegmentKey, galleryCabinetIdentity, galleryCabinetTitle, galleryRowLabel, indexGalleryRepeats } from './shelves.js?v=0.7.7';
+import { buildLibraryRoom, bookShape, planUniverseGallery, spineWidth, spineShape, spineTone, galleryCollection, gallerySegmentKey, galleryCabinetIdentity, galleryCabinetTitle, galleryRowLabel, indexGalleryRepeats } from './shelves.js?v=0.7.8';
 import {createCoverFrame,savedCrop,cropSource,normalizedCrop,portraitCrop,clearCoverFrameCache} from './cover-frame.js?v=0.6.4';
 import {syncDecision,sendDelay,retryDelay,permanentSyncError} from './sync-policy.js?v=0.6.3';
 
@@ -30,6 +30,7 @@ function pathSet(object, path, value) {
 }
 const bookId = b => clean(pick(b.id,b.codigo));
 const title = b => pick(b?.work?.title,b?.titulo,'Título a confirmar');
+const translatedTitle = b => clean(b?.work?.titleTranslation||b?.titulo_traduzido);
 const authors = b => list(pick(b?.work?.authors,b?.autor_ou_credito)).join('; ');
 const group = b => pick(b?.work?.group,b?.grupo,b?.group,'Sem grupo');
 const local = b => pick(b?.ownership?.local,b?.local,'Sem localização');
@@ -119,7 +120,7 @@ function clearPrivateUI() {
   coverScan?.abort();coverScan=null;editorCoverSearch?.abort();editorCoverSearch=null;brokenCoverUrls.clear();clearCoverFrameCache();
   if($('cover-progress'))$('cover-progress').textContent='';if($('btn-cover-stop'))$('btn-cover-stop').hidden=true;
   capturePanel?.cancel();capturePanel=null;historySession=null;$('history-results')?.replaceChildren();if($('history-file'))$('history-file').value='';
-  dirty=false; currentBook=null;
+  dirty=false; currentBook=null;clearConfirmedCorrectionDialog();
   for(const dialog of document.querySelectorAll('dialog[open]')){if(dialog.close)dialog.close();else dialog.removeAttribute('open');}
   for(const id of ['books-grid','shelves-grid','pending-grid','book-editor','collections-grid','room-scene','room-collection','room-repeats','room-detail-content','trash-list','review-queues'])$(id)?.replaceChildren();
   if($('room-summary'))$('room-summary').textContent='';
@@ -149,7 +150,7 @@ function clearAutoTimer(){if(autoTimer!==null)clearTimeout(autoTimer);autoTimer=
 function stopAutoSync(){clearAutoTimer();manifestStop?.();manifestStop=null;checkInFlight=false;forceManifestCheck=false;retryAt=0;failures=0;lastLocalChange=0;lastPush=0;autoBlocked='';}
 function setSyncBusy(busy,label='Processando…'){
   syncBusy=busy;busyLabel=label;if(busy)clearAutoTimer();
-  for(const id of ['btn-sync-pull','btn-sync-push','btn-import','btn-add-book','btn-logout','btn-save-book','btn-delete-book','btn-cover-scan','import-file','btn-history','history-file','btn-scan-next','btn-save-next'])if($(id))$(id).disabled=busy||!authUser;
+  for(const id of ['btn-sync-pull','btn-sync-push','btn-import','btn-add-book','btn-logout','btn-save-book','btn-delete-book','btn-cover-scan','import-file','btn-history','btn-confirmed-corrections','history-file','btn-scan-next','btn-save-next'])if($(id))$(id).disabled=busy||!authUser;
   for(const button of document.querySelectorAll('#trash-list button'))button.disabled=busy||!authUser;
   updateSyncLabel();if(!busy)scheduleAutoSync();
 }
@@ -528,7 +529,7 @@ function makeCard(book) {
     cover.append(frame);
   } else cover.append(el('div','cover-placeholder','Capa pendente'));
   const info=el('div','book-info');
-  info.append(el('h3','book-title',title(book)),el('p','book-author',authors(book)||'Autoria a confirmar'));
+  info.append(el('h3','book-title',title(book)));if(translatedTitle(book))info.append(el('p','book-title-translation',translatedTitle(book)));info.append(el('p','book-author',authors(book)||'Autoria a confirmar'));
   const meta=el('p','book-meta',[local(book),publisher(book),book?.edition?.year||book?.ano].filter(Boolean).join(' / '));
   info.append(meta,el('span','book-badge status-badge',loan(book)?'Emprestado':approval(book)));
   if(book?.media?.digitalCover?.mode==='auto'&&picture)info.append(el('span','cover-source-note','Capa automática'));
@@ -591,6 +592,7 @@ function roomDetail(item,button) {
   if(picture)visual.append(displayCover(b,picture,'Capa de '+label,()=>{coverError(picture);visual.replaceChildren(fallback());}));
   else visual.append(fallback());
   const details=el('div','spine-detail-info');
+  if(translatedTitle(b)){details.append(el('p','gallery-translated-title',translatedTitle(b)));details.append(el('p','gallery-translation-note',b.work?.titleTranslationNote||'Tradução informativa do título'));}
   details.append(el('p','spine-detail-author',authors(b)||'Autoria a conferir'));
   const dl=el('dl','spine-detail-fields');
   const fields=[['Universo',universe(b)],['Coleção',collection(b)],['Volume',b.work?.volume],['Editora',publisher(b)],['Ano',b.edition?.year],['ISBN',b.edition?.isbn13||b.edition?.isbn10],['Páginas',b.edition?.pages],['CDD',b.edition?.cdd],['CDU',b.edition?.cdu],['Localização física',local(b)],['Situação',loan(b)?'Emprestado':'No acervo'],['Exemplar informado',item.quantity>1?item.copy+' de '+item.quantity:''],['Exemplares da obra',item.repeat?String(item.repeat.offset+item.copy)+' de '+item.repeat.total+' (informados; '+item.repeat.records+' ficha(s))':''],['Conciliação',b.ownership?.duplicateStatus],['Ficha',bookId(b)]];
@@ -611,7 +613,7 @@ function roomSlot(item) {
   slot.style.setProperty('--spine-width',shape.width);
   slot.style.setProperty('--spine-px',(item.displayWidth??(isBook?spineWidth(b).px:27))+'px');
   slot.style.setProperty('--spine-tone',spineTone(item.collection||item.room));
-  slot.title=isBook?[label,authors(b),b.edition?.pages?b.edition.pages+' páginas':'',spineWidth(b).basis,item.repeat?'Exemplar '+(item.repeat.offset+item.copy)+' de '+item.repeat.total+' da obra':item.quantity>1?'Exemplar '+item.copy+' de '+item.quantity:'',duplicatesPending(b)?'Possível duplicidade a conferir':'',loan(b)?'Emprestado':''].filter(Boolean).join(' · '):[label,item.status,item.note].filter(Boolean).join(' — ');
+  slot.title=isBook?[label,translatedTitle(b),authors(b),b.edition?.pages?b.edition.pages+' páginas':'',spineWidth(b).basis,item.repeat?'Exemplar '+(item.repeat.offset+item.copy)+' de '+item.repeat.total+' da obra':item.quantity>1?'Exemplar '+item.copy+' de '+item.quantity:'',duplicatesPending(b)?'Possível duplicidade a conferir':'',loan(b)?'Emprestado':''].filter(Boolean).join(' · '):[label,item.status,item.note].filter(Boolean).join(' — ');
   if(isBook){
     slot.type='button';slot.dataset.id=bookId(b);slot.setAttribute('aria-label','Inspecionar '+slot.title);slot.setAttribute('aria-pressed','false');
     if(item.repeat){slot.classList.add('arcane-repeat');slot.dataset.repeatKey=item.repeat.key;if(roomRepeatKey===item.repeat.key)slot.classList.add('repeat-located');}
@@ -619,7 +621,7 @@ function roomSlot(item) {
     if(loan(b)){slot.classList.add('arcane-loan');slot.append(el('span','spine-loan-mark',''));}
     slot.onclick=()=>roomDetail(item,slot);
   }else{slot.setAttribute('aria-label',(item.optional?'Sugestão opcional: ':'Lacuna a confirmar: ')+label);if(item.source){const source=el('span','spine-gap-source');addLink(source,'Fonte',item.source);slot.append(source);}}
-  slot.append(el('span','spine-ornament',''),el('span','spine-title',label),el('span','spine-volume',isBook?(item.repeat?(item.repeat.offset+item.copy)+'/'+item.repeat.total:item.volume!==null?'Vol. '+item.volume:item.quantity>1?'#'+item.copy:''): '+'));
+  slot.append(el('span','spine-ornament',''),el('span','spine-title',isBook?(translatedTitle(b)||label):label),el('span','spine-volume',isBook?(item.repeat?(item.repeat.offset+item.copy)+'/'+item.repeat.total:item.volume!==null?'Vol. '+item.volume:item.quantity>1?'#'+item.copy:''): '+'));
   return slot;
 }
 function renderRoom(data) {
@@ -629,7 +631,7 @@ function renderRoom(data) {
   const gaps=!!gapControl?.checked,optionalAllowed=gaps&&data.length===store.activeBooks.length&&store.activeBooks.length>0;
   if(optionalControl)optionalControl.disabled=!optionalAllowed;
   const rooms=buildLibraryRoom(data,store.activeBooks,store.meta?.collectionGaps?.gaps,'curated',gaps,optionalAllowed&&optionalControl.checked);
-  const hall=planThematicGallery(rooms),elements=[],repeatIndex=indexGalleryRepeats(store.activeBooks);
+  const hall=planUniverseGallery(rooms),elements=[],repeatIndex=indexGalleryRepeats(store.activeBooks);
   const repeatSelect=$('room-repeats');if(repeatSelect){repeatSelect.replaceChildren(new Option(repeatIndex.groups.length?'Localizar obra repetida ('+repeatIndex.groups.length+')':'Nenhuma obra repetida registrada',''));for(const g of repeatIndex.groups)repeatSelect.add(new Option([g.title,g.author,g.total+' exemplares'].filter(Boolean).join(' · '),g.key));repeatSelect.disabled=!repeatIndex.groups.length;if(repeatIndex.groups.some(g=>g.key===roomRepeatKey))repeatSelect.value=roomRepeatKey;else roomRepeatKey='';}
   select.replaceChildren();select.add(new Option('Todo o salão',''));
   let bankIndex=0;
@@ -643,6 +645,7 @@ function renderRoom(data) {
     for(const [i,name] of identity.authors.entries()){
       const opt=new Option(name===label?name:name+' · '+label,section.id+':author:'+i);opt.dataset.cabinet=section.id;optionsGroup.append(opt);
     }
+    for(const [i,name] of (c.universes||[]).entries()){const opt=new Option('Universo: '+name,section.id+':universe:'+i);opt.dataset.cabinet=section.id;optionsGroup.append(opt);}
     for(const [i,name] of identity.collections.entries()){
       const opt=new Option('Coleção: '+name,section.id+':collection:'+i);opt.dataset.cabinet=section.id;optionsGroup.append(opt);
     }
@@ -831,7 +834,7 @@ function renderCollectionGaps(target) {
 
 const groups = [
   ['Obra e autoria',[
-    ['work.title','Título','text',true],['work.subtitle','Subtítulo'],['work.originalTitle','Título original'],['work.originalYear','Ano original'],
+    ['work.title','Título','text',true],['work.subtitle','Subtítulo'],['work.originalTitle','Título original'],['work.titleTranslation','Título traduzido (informativo)'],['work.titleTranslationNote','Nota da tradução do título'],['work.originalYear','Ano original'],
     ['work.authors','Autor(es) / créditos','list'],['work.language','Idioma'],['work.translator','Tradutor(es) / outros créditos','list'],
     ['work.subjects','Assuntos / ficha catalográfica','list'],['work.genres','Categorias / gêneros','list'],['work.group','Grupo do acervo'],
     ['work.universe','Universo / saga'],['work.collection','Coleção / série'],['work.collectionRole','Papel na coleção'],['work.volume','Volume / número'],['work.synopsis','Sinopse','textarea'],
@@ -1255,7 +1258,7 @@ function openBook(id=null,scan=false) {
   if($('btn-save-next'))$('btn-save-next').hidden=!scan;
   if($('btn-delete-book'))$('btn-delete-book').hidden=creating;
   const dialog=$('book-dialog'),editor=$('book-editor'); if(!dialog||!editor)return;
-  const heading=$('dialog-title')||$('book-dialog-title');if(heading)heading.textContent=creating?'Nova ficha':title(currentBook);
+  const heading=$('dialog-title')||$('book-dialog-title');if(heading)heading.textContent=creating?'Nova ficha':title(currentBook)+(translatedTitle(currentBook)?' — '+translatedTitle(currentBook):'');
   if($('editor-feedback')){$('editor-feedback').hidden=true;$('editor-feedback').textContent='';}
   editor.replaceChildren();
   const summary=el('div','editor-summary'); summary.append(el('p','field-help',creating?'Identificador será preservado ao salvar.':`${bookId(currentBook)} / ${state(currentBook)} / ${approval(currentBook)}`));
@@ -1510,6 +1513,35 @@ function exportFile(file){
   const name=`Book-Lab-${new Date().toISOString().slice(0,10)}.`+file;
   try{const text=file==='json'?store.exportJSON():store.exportCSV();downloadText(name,text,file==='json'?'application/json':'text/csv;charset=utf-8');toast('Arquivo exportado.');}catch(error){toast('Não foi possível exportar: '+error.message,'error');}
 }
+
+let correctionPreview=null;
+function clearConfirmedCorrectionDialog(){
+  correctionPreview=null;
+  if($('correction-input'))$('correction-input').value='';
+  $('correction-preview')?.replaceChildren();if($('correction-apply'))$('correction-apply').disabled=true;
+}
+function previewConfirmedCorrections(){
+  correctionPreview=null;const output=$('correction-preview');output?.replaceChildren();if($('correction-apply'))$('correction-apply').disabled=true;
+  if(!authUser||syncBusy||!output)return;
+  try{
+    const raw=$('correction-input').value;if(raw.length>25000)throw new Error('Pacote demasiado extenso.');
+    const patch=JSON.parse(raw),plan=planConfirmedCorrections(store.books,patch);
+    correctionPreview=patch;
+    output.append(el('p','history-summary',plan.changed+' ficha(s) a corrigir · '+plan.summary.length+' verificadas'));
+    for(const row of plan.summary){const line=el('div','history-row');line.append(el('strong','',row.title+' · '+row.id),el('p','field-help',row.created?'Nova ficha mínima · '+row.author+' · sem edição inventada':row.changed?'Campos a atualizar':'Já está atualizado'));for(const change of row.changes)line.append(el('p','field-help',fieldLabel(change.path)+': '+(clean(change.from)||'—')+' → '+(clean(change.to)||'—')));output.append(line);}
+    $('correction-apply').disabled=!plan.changed;
+  }catch(error){output.append(el('p','field-help','Não foi possível validar: '+error.message));}
+}
+async function applyConfirmedCorrections(){
+  if(!authUser||syncBusy||!correctionPreview)return;
+  const localStore=store,epoch=authEpoch,uid=authUser.uid,priorBooks=localStore.books,priorMeta=localStore.meta;
+  let success=false,plan;
+  try{plan=planConfirmedCorrections(localStore.books,correctionPreview);if(!plan.changed)return;setSyncBusy(true,'Aplicando correções confirmadas…');localStore.books=plan.books;markCloudDirty();await localStore.save();success=true;}
+  catch(error){localStore.books=priorBooks;localStore.meta=priorMeta;if(sessionStill(epoch,uid))toast('Não foi possível aplicar as correções: '+error.message,'error');}
+  finally{if(sessionStill(epoch,uid))setSyncBusy(false);}
+  if(success&&sessionStill(epoch,uid)){$('correction-dialog').close();refreshFilters();render();toast(plan.changed+' ficha(s) corrigidas. Sincronização automática programada.');}
+}
+
 function clearFilters(){for(const id of baseFilters.keys())if($(id))$(id).value='';if($('search-input'))$('search-input').value='';if($('sort-select'))$('sort-select').value='id-asc';render();}
 
 async function init(){
@@ -1584,6 +1616,12 @@ async function init(){
   });
   galleryScene?.addEventListener('pointermove',event=>{if(galleryDrag?.id===event.pointerId)galleryScene.scrollLeft=galleryDrag.left+galleryDrag.x-event.clientX;});
   for(const type of ['pointerup','pointercancel','lostpointercapture'])galleryScene?.addEventListener(type,event=>{if(galleryDrag?.id===event.pointerId){galleryDrag=null;galleryScene.classList.remove('gallery-dragging');}});
+  $('btn-confirmed-corrections')?.addEventListener('click',()=>{if(!authUser||syncBusy)return;clearConfirmedCorrectionDialog();$('correction-dialog').showModal();});
+  $('correction-close')?.addEventListener('click',()=>$('correction-dialog').close());
+  $('correction-dialog')?.addEventListener('close',clearConfirmedCorrectionDialog);
+  $('correction-input')?.addEventListener('input',()=>{correctionPreview=null;$('correction-preview').replaceChildren();$('correction-apply').disabled=true;});
+  $('correction-check')?.addEventListener('click',previewConfirmedCorrections);
+  $('correction-apply')?.addEventListener('click',applyConfirmedCorrections);
   $('room-detail-close')?.addEventListener('click',()=>closeRoomDetail(true));
   document.addEventListener('keydown',event=>{if(event.key==='Escape'&&activeView==='room'&&!$('room-detail')?.hidden&&!document.querySelector('dialog[open]'))closeRoomDetail(true);});
   const bookForm=$('book-form');if(bookForm){bookForm.noValidate=true;bookForm.addEventListener('submit',saveEditor);}

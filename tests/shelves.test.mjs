@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {buildLibraryRoom,planSpineHall,planAuthorGallery,planThematicGallery,packGalleryRows,spineWidth,bookWing,galleryCabinetIdentity,galleryCabinetTitle,galleryRowLabel,galleryShortCollection,galleryCollection,indexGalleryRepeats,spineQuantity,spineShape,spineTone} from '../shelves.js';
+import {buildLibraryRoom,planSpineHall,planAuthorGallery,planThematicGallery,planUniverseGallery,galleryUniverse,packGalleryRows,spineWidth,bookWing,galleryCabinetIdentity,galleryCabinetTitle,galleryRowLabel,galleryShortCollection,galleryCollection,indexGalleryRepeats,spineQuantity,spineShape,spineTone} from '../shelves.js';
 
 const make=(id,author='Autor',series='Série',volume='1',quantity=1)=>({id,work:{title:'Livro '+id,authors:[author],collection:series,volume},ownership:{quantity},edition:{dimensions:{heightCm:24,thicknessCm:2}}});
 
@@ -158,4 +158,26 @@ test('Placas de fileiras mistas são curtas sem perder a descrição completa',(
   assert.ok(plaque.full.includes('Uma coleção muito comprida 7'));
   assert.ok(plaque.label.includes('+'));
   assert.equal(galleryRowLabel([]).label,'');
+});
+
+
+test('Universo explicitamente compartilhado mantém complementos de outro autor na mesma estante',()=>{
+  const core=Array.from({length:40},(_,i)=>{const b=make('w'+i,'Autora','Harry Potter',String(i+1));b.work.universe='Mundo Bruxo';b.work.title='Harry Potter '+i;return b;});
+  const extra=make('extra','Ilustrador','',null);extra.work.title='Harry Potter — Um Livro Pop-up';extra.work.universe='Mundo Bruxo';extra.work.collectionRole='Livro complementar';
+  const other=make('other','Ilustrador','Outra série','1');other.work.universe='Um universo distinto';
+  const books=[...core,extra,other],hall=planUniverseGallery(buildLibraryRoom(books,books,[],'curated'));
+  const wizard=hall.cabinets.find(c=>c.universes.includes('Mundo Bruxo'));
+  assert.ok(core.every(b=>wizard.items.some(x=>x.book?.id===b.id)));
+  assert.ok(wizard.items.some(x=>x.book?.id==='extra'));
+  assert.equal(wizard.items.filter(x=>x.book?.work?.universe==='Mundo Bruxo').at(-1).book.id,'extra');
+  assert.ok(!wizard.items.some(x=>x.book?.id==='other'));
+  assert.equal(hall.total,42);
+});
+test('O romance e guia ilustrado são obras distintas mas partilham o universo reconhecido',()=>{
+  const novel=make('novel','J. R. R. Tolkien','',null);novel.work.title='O Hobbit';
+  const guide=make('guide','Ilustradora','',null);guide.work.title='O Hobbit — Guia Ilustrado';guide.work.collectionRole='Livro complementar';
+  assert.equal(galleryUniverse(novel),galleryUniverse(guide));
+  const hall=planUniverseGallery(buildLibraryRoom([novel,guide],[novel,guide],[],'curated'));
+  assert.equal(hall.total,2);assert.equal(hall.cabinets.length,1);
+  assert.deepEqual(hall.cabinets[0].items.map(x=>x.book.id),['novel','guide']);
 });

@@ -537,3 +537,84 @@ export function galleryRowLabel(items=[]){
   }
   return {label:display,full:details.join(' | ')};
 }
+
+
+/** Explicit shared universes outrank authors in the physical gallery.
+ * Only high-confidence named aliases are combined; an unlabelled work falls
+ * back to its author rather than guessing a universe. */
+export function galleryUniverse(book,itemCollection=''){
+  const w=work(book||{}),rawUniverse=text(w.universe),explicit=/^(?:sem universo|a confirmar|nao definido|nao se aplica|desconhecido|outros|sem grupo|fantasia|mangas|cultura japonesa|literatura)$/i.test(norm(rawUniverse))?'':rawUniverse,series=text(itemCollection||collection(book||{}));
+  const tag=norm(explicit||[series,title(book||{})].join(' ')),who=norm(author(book||{}));
+  if(/mundo bruxo|wizarding world|harry potter|biblioteca de hogwarts|animais fantasticos e onde habitam/.test(tag))return 'Mundo Bruxo';
+  if(/legendarium de tolkien|legendario de tolkien|terra media|middle earth|senhor dos aneis|\bo hobbit\b|\bsilmarillion\b|filhos de hurin/.test(tag)||/tolkien/.test(who)&&/contos inacabados/.test(tag))return 'Legendarium de Tolkien';
+  return explicit;
+}
+function universeRole(item){
+  const b=item.book||{},w=work(b),series=norm(item.collection),role=norm(w.collectionRole),name=norm(title(b));
+  if(/complementar|derivad|guia|pop.up|making of|spin.off|adaptacao|livro ilustrado/.test(role)||/\bguia ilustrado\b|\bpop.up\b/.test(name))return 2;
+  if(/principal|romance original|serie original/.test(role)||/^(harry potter|o senhor dos aneis|senhor dos aneis|percy jackson e os olimpianos)$/.test(series))return 0;
+  return 1;
+}
+export function planUniverseGallery(rooms=[],width=300,levels=4){
+  const units=new Map(),optional=[];
+  for(const room of rooms){
+    const bySeries=new Map();
+    for(const item of room.items){
+      if(item.type!=='book')continue;
+      const u=galleryUniverse(item.book,item.collection),key=norm(item.collection);
+      if(key&&u){if(!bySeries.has(key))bySeries.set(key,new Set());bySeries.get(key).add(u);}
+    }
+    for(const item of room.items){
+      const quantity=item.type==='book'?spineQuantity(item.book):1;
+      if(room.optional){
+        for(let copy=1;copy<=quantity;copy++)optional.push({...item,room:room.name,copy,quantity});
+        continue;
+      }
+      const options=bySeries.get(norm(item.collection));
+      const u=item.type==='book'?galleryUniverse(item.book,item.collection):options?.size===1?[...options][0]:galleryUniverse({},item.collection);
+      const key=u?'u:'+norm(u):'a:'+(norm(room.name).replace(/[^\p{L}\p{N}]/gu,'')||'autoria a conferir');
+      const unit=units.get(key)||{name:u||room.name,universe:u,items:[],votes:new Map(),series:new Set(),authorNames:new Map()};
+      const authorKey=norm(room.name).replace(/[^\p{L}\p{N}]/gu,'');
+      if(!unit.authorNames.has(authorKey))unit.authorNames.set(authorKey,room.name);
+      const roomName=unit.authorNames.get(authorKey);
+      if(item.type==='book'){
+        const wing=bookWing(item.book);unit.votes.set(wing,(unit.votes.get(wing)||0)+1);
+        if(item.collection)unit.series.add(item.collection);
+      }
+      for(let copy=1;copy<=quantity;copy++)unit.items.push({...item,room:roomName,universe:u,copy,quantity});
+      units.set(key,unit);
+    }
+  }
+  const wings=GALLERY_WINGS.map(wing=>({...wing,groups:[],cabinets:[]}));
+  for(const unit of units.values()){
+    const votes=[...unit.votes].filter(([id])=>id!=='other').sort((a,b)=>b[1]-a[1]||GALLERY_WINGS.findIndex(x=>x.id===a[0])-GALLERY_WINGS.findIndex(x=>x.id===b[0]));
+    const key=/mundo bruxo|legendarium de tolkien/.test(norm(unit.universe))?'fantasy':votes[0]?.[0]||'other';
+    wings.find(w=>w.id===key).groups.push(unit);
+    const seriesRank=new Map();
+    for(const item of unit.items)if(item.type==='book'){const key=norm(item.collection);if(key)seriesRank.set(key,Math.min(seriesRank.get(key)??99,universeRole(item)));}
+    const rank=item=>item.type==='gap'?(seriesRank.get(norm(item.collection))??1):universeRole(item);
+    unit.items.sort((a,b)=>rank(a)-rank(b)||cmp(a.collection||a.universe,b.collection||b.universe)
+      || (a.volume??Number.MAX_SAFE_INTEGER)-(b.volume??Number.MAX_SAFE_INTEGER)
+      || cmp(a.room,b.room)||cmp(a.type==='book'?title(a.book):a.label,b.type==='book'?title(b.book):b.label)||a.copy-b.copy);
+  }
+  function cabinet(groups){
+    const items=groups.flatMap(g=>g.items),rows=packGalleryRows(items,width),bays=[];
+    for(let i=0;i<rows.length;i+=levels)bays.push(rows.slice(i,i+levels));
+    return {authors:[...new Set(items.map(i=>i.room))],universes:[...new Set(groups.map(g=>g.universe).filter(Boolean))],items,bays,books:items.filter(x=>x.type==='book').length,gaps:items.filter(x=>x.type==='gap').length};
+  }
+  for(const wing of wings){
+    wing.groups.sort((a,b)=>Number(!!b.universe)-Number(!!a.universe)||(b.series.size>0)-(a.series.size>0)||b.items.length-a.items.length||cmp(a.name,b.name));
+    let current=[];
+    for(const g of wing.groups){
+      if(current.length&&packGalleryRows([...current,g].flatMap(x=>x.items),width).length>levels){wing.cabinets.push(cabinet(current));current=[];}
+      current.push(g);
+      if(packGalleryRows(current.flatMap(x=>x.items),width).length>=levels){wing.cabinets.push(cabinet(current));current=[];}
+    }
+    if(current.length)wing.cabinets.push(cabinet(current));
+  }
+  const activeWings=wings.filter(w=>w.cabinets.length),cabinets=activeWings.flatMap(w=>w.cabinets),optionalRows=packGalleryRows(optional,width),optionalCabinets=[];
+  for(let i=0;i<optionalRows.length;i+=levels){
+    const rows=optionalRows.slice(i,i+levels),items=rows.flat();optionalCabinets.push({authors:['Expansões opcionais'],universes:[],items,bays:[rows],books:0,gaps:items.length});
+  }
+  return {wings:activeWings,cabinets,optionalCabinets,total:cabinets.reduce((sum,c)=>sum+c.books,0),levels};
+}
