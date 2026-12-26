@@ -116,3 +116,24 @@ test('Repetidos incluem fichas diferentes e quantidade por ficha, sem fundir vol
   assert.equal(index.byId.has('c'),false);
   assert.equal(JSON.stringify(books),before);
 });
+
+
+test('Mangás de séries diferentes do mesmo autor não são repetidos por número',()=>{
+  const manga=(id,series,title,vol,qty=1)=>({id,work:{title,authors:['CLAMP'],collection:series,volume:String(vol)},ownership:{quantity:qty}});
+  const a=manga('s','Sakura Card Captors','Sakura Card Captors — Vol. 1',1);
+  const b=manga('t','Tsubasa','Tsubasa — Vol. 1',1);
+  const c=manga('x','xxxHOLiC','xxxHOLiC — Vol. 1',1);
+  const d=manga('a','Sakura Card Captors','Volume 7',7);
+  const e=manga('b','xxxHOLiC','Volume 7',7);
+  const f=manga('f','Tsubasa','Tsubasa — Vol. 1',1);
+  assert.equal(indexGalleryRepeats([a,b,c,d,e]).groups.length,0);
+  const repeated=indexGalleryRepeats([a,b,c,d,e,f]);
+  assert.equal(repeated.groups.length,1);
+  assert.deepEqual(repeated.groups[0].ids,['f','t']);
+  assert.equal(repeated.byId.has('s'),false);
+});
+test('Um subtítulo igual em duas coleções explícitas não funde séries',()=>{
+  const a=make('a','CLAMP','Sakura','1');a.work.title='Sakura — O início';
+  const b=make('b','CLAMP','Tsubasa','1');b.work.title='Tsubasa — O início';
+  assert.equal(indexGalleryRepeats([a,b]).groups.length,0);
+});

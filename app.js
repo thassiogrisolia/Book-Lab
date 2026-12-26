@@ -2,7 +2,7 @@ import { BookStore, filterBooks, getStats, getCollections, downloadText, isAppro
 import {readHistoricalWorkbook,reconcilePlan,fieldComparison,applyHistorical} from './historical.js?v=0.7.0';
 import {buildCapturePanel,scanPending,evidenceSize} from './inventory.js?v=0.7.0';
 import {coverURL,knownISBN,lookupKey,priorCover,rankCovers,batchLookup,exactBatchLookup,singleLookup,resolveAutomatic,selectedCover,recognizeCover,recognizedISBN,setGoogleBooksKey,COVER_ENGINE,containsEmail,bibliographicText,auditCoverSearch} from './covers.js?v=0.7.0';
-import { buildLibraryRoom, bookShape, planThematicGallery, spineWidth, spineShape, spineTone, galleryCollection, gallerySegmentKey, galleryCabinetIdentity, indexGalleryRepeats } from './shelves.js?v=0.7.5';
+import { buildLibraryRoom, bookShape, planThematicGallery, spineWidth, spineShape, spineTone, galleryCollection, gallerySegmentKey, galleryCabinetIdentity, indexGalleryRepeats } from './shelves.js?v=0.7.6';
 import {createCoverFrame,savedCrop,cropSource,normalizedCrop,portraitCrop,clearCoverFrameCache} from './cover-frame.js?v=0.6.4';
 import {syncDecision,sendDelay,retryDelay,permanentSyncError} from './sync-policy.js?v=0.6.3';
 

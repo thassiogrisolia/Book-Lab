@@ -363,15 +363,23 @@ export function galleryCabinetIdentity(cabinet,wing='Estante'){
   return {name,collections,authors};
 }
 const workToken=value=>norm(value).replace(/[^\p{L}\p{N}]+/gu,' ').trim();
+const repeatSeries=book=>workToken(collection(book)||work(book).universe);
+const genericVolumeToken=value=>/^(?:(?:volume|vol|tomo|edicao|ed|numero|n|no|capitulo|cap|livro|manga|revista)(?:\s+\d+)?|\d+|[ivxlcdm]+)$/.test(value);
 function repeatBase(book){
-  let t=workToken(title(book));const a=workToken(author(book)),series=workToken(collection(book)||work(book).universe);
-  const who=a.replace(/\s+/g,'');
-  if(!t||/^(titulo a confirmar|titulo nao identificado|sem titulo|desconhecido)$/.test(t)||!who){
-    return 'record:'+text(book.id||book.codigo);
-  }
+  const original=workToken(title(book)),a=workToken(author(book)),series=repeatSeries(book);
+  const who=a.replace(/\s+/g,''),record='record:'+text(book.id||book.codigo);
+  if(!original||/^(titulo a confirmar|titulo nao identificado|sem titulo|desconhecido)$/.test(original)||!who)return record;
+  let t=original;
   if(series&&t.startsWith(series+' '))t=t.slice(series.length).trim().replace(/^(e|and)\s+/,'');
-  // Common title abbreviation when the author is explicitly Rowling.
   if(/rowling/.test(who))t=t.replace(/^(?:harry potter|hp) e\s+/,'');
+  // Generic numbered titles are only meaningful inside their own collection.
+  // CLAMP's Sakura, Tsubasa and xxxHOLiC volume 1 must never become one work.
+  if(!t||t===series||genericVolumeToken(t)){
+    if(!series)return record;
+    const fromTitle=t.match(/(?:^|\s)(\d+)$/)?.[1],number=recordVolume(book)??(fromTitle!==undefined?Number(fromTitle):null);
+    if(number===null)return record;
+    return who+'|series:'+series+'|volume:'+number;
+  }
   return who+'|'+t;
 }
 
@@ -388,9 +396,14 @@ export function indexGalleryRepeats(books=[]){
   }
   for(const [base,rows] of buckets){
     const knownVolumes=[...new Set(rows.map(recordVolume).filter(v=>v!==null))];
+    const knownSeries=[...new Set(rows.map(repeatSeries).filter(Boolean))];
     const partitions=new Map();
     for(const b of rows){
-      const key=knownVolumes.length>1?String(recordVolume(b)??'unknown'):'all';
+      // Explicitly different series are incompatible, even when a stripped
+      // subtitle and volume number coincide. Unknown metadata is conservative.
+      const seriesPart=knownSeries.length>1?(repeatSeries(b)||'unknown-series'):'all-series';
+      const volumePart=knownVolumes.length>1?String(recordVolume(b)??'unknown'):'all-volumes';
+      const key=seriesPart+'|'+volumePart;
       if(!partitions.has(key))partitions.set(key,[]);
       partitions.get(key).push(b);
     }
