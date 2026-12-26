@@ -118,7 +118,7 @@ export function startLab(){
 export function detectCoverCorners(frame,diagnostic={}){
  const corners=detectInitial(frame,diagnostic);
  if(!corners)return null;
- const result=checkLateralEdges(frame,corners);
+ const result=checkLateralEdges(frame,corners,diagnostic);
  if(result!==corners)diagnostic.method='Lateral ampliada';
  return result;
 }
@@ -129,6 +129,7 @@ function detectInitial(frame,diagnostic){
  const initial=initialCorners(frame);
  const global=outlineProposal(frame);
  const primary=initial&&checkUpperEdge(frame,initial);
+ diagnostic.routes={initial,primary,global};
  diagnostic.method=primary?'Sugestão':'Contorno global';
  if(primary&&global){
   const chosen=compareOutlines(primary,global);
@@ -140,6 +141,7 @@ function detectInitial(frame,diagnostic){
  if(global)return checkUpperEdge(frame,global);
  if(initial)return null;
  const color=outlineProposal(frame,true)??outlineProposal(frame,'hue');
+ diagnostic.routes.color=color;
  if(color)diagnostic.method='Cor · conferir';
  return color?checkUpperEdge(frame,color):null;
 }
@@ -346,7 +348,7 @@ export async function runBatch(input,env=globalThis){
  const {document,crypto}=env;
  const files=Array.from(input.files),grid=document.getElementById('grid'),summary=document.getElementById('summary');
  if(!files.length)return;
- input.disabled=true;grid.replaceChildren();measurements.clear();
+ input.disabled=true;grid.replaceChildren();measurements.clear();samples.length=0;
  const records=[];
  let proposed=0,review=0,errors=0,changed=0,warnings=0;
  try{
@@ -397,6 +399,7 @@ export async function runBatch(input,env=globalThis){
       label.textContent=markLabel(title,q,error);
      };
      measurements.set(label,paint);paint();
+     samples.push({id,file,index:index+1,w,h,points,diagnostic});
      thumb.style.cursor='zoom-in';thumb.onclick=()=>editMarks(file,id);
      }catch(err){
       measurements.delete(label);
@@ -418,23 +421,26 @@ export async function runBatch(input,env=globalThis){
 // Check whether both side boundaries continue above a proposed title cut.
 // Expand only when a continuous outer seam joins the extended sides.
 // Inspect both ends of a sideways cover without rotating the image buffer.
-export function checkLateralEdges(frame,corners){
+export function checkLateralEdges(frame,corners,diagnostic={}){
  const {width,height,data}=frame;
  const [a,b,c,d]=corners;
  if(b.x-a.x+c.x-d.x<1.1*(d.y-a.y+c.y-b.y))return corners;
  let result=corners;
  for(const right of [true,false]){
+  const log={side:right?'R':'L',stage:'geometry'};
+  (diagnostic.ends??=[]).push(log);
   const local=orderCorners(result.map(({x,y})=>({x:y,y:right?width-1-x:x})));
   if(!local)continue;
   const offset=(u,v)=>4*(u*width+(right?width-1-v:v));
   let extended=checkUpperEdge({width:height,height:width,data},local,offset);
-  if(!extended||extended===local)extended=traceEnd(local,offset,data,height,width);
+  if(!extended||extended===local)extended=traceEnd(local,offset,data,height,width,log);
   if(!extended||extended===local)continue;
   const dx=local[0].y-extended[0].y,dy=local[1].y-extended[1].y;
   const span=local[1].x-local[0].x;
+  log.stage="size";log.extension=[dx/span,dy/span];
   if(Math.min(dx,dy)<span*.035||Math.max(dx,dy)>span*.30)continue;
   const updated=orderCorners(extended.map(({x,y})=>({x:right?width-1-y:y,y:x})));
-  if(updated)result=updated;
+  if(updated){result=updated;log.stage='extended';}
  }
  return result;
 }
@@ -601,6 +607,7 @@ export function validMarks(points){
 }
 export function setupMarks(document=globalThis.document){
  const el=id=>document.getElementById(id);
+ if(el('diagnose'))el('diagnose').onclick=()=>exportReport(el);
  el('marks-out').onclick=()=>{
   const link=document.createElement('a');
   link.href=URL.createObjectURL(new Blob([JSON.stringify([...references])],{type:'application/json'}));
@@ -679,10 +686,11 @@ function drawReference(ctx,points){
 
 // Secondary check for foiled or low-contrast end strips. Require support
 // at both rails, a continuous transverse boundary and a drop beyond it.
-function traceEnd(q,index,data,w,h){
+function traceEnd(q,index,data,w,h,log){
  const [a,b,c,d]=q,span=b.x-a.x;
  const step=Math.max(1,Math.round(span/160));
  const limit=Math.min(span*.29,a.y-4*step,b.y-4*step);
+ log.stage='margin';log.limit=limit/span;
  if(limit<8*step)return null;
  function contrast(x,y,dx,dy){
   const u=Math.round(x),v=Math.round(y);
@@ -710,6 +718,8 @@ function traceEnd(q,index,data,w,h){
   return list;
  }
  const left=rail(a,d),right=rail(b,c);
+ log.stage='support';log.rails=[left.length,right.length];log.pairs=0;log.hits=0;log.score=0;
+ if(left.length&&right.length)log.stage='outside';
  let best=0,result=null;
  for(const l of left)for(const r of right){
   if(l.x<1||r.x>=w-1||Math.abs(l.k-r.k)>span*.18||l.drop+r.drop<.35)continue;
@@ -721,9 +731,58 @@ function traceEnd(q,index,data,w,h){
    total+=Math.min(65,v);
   }
   const score=total/2535+.2*(l.drop+r.drop);
+  log.pairs++;log.hits=Math.max(log.hits,hits);
+  if(hits>=28)log.score=Math.max(log.score,score);
+  log.stage=log.hits>=28?'score':'boundary';
   if(hits>=28&&score>best&&score>.65){
    best=score;result=[{x:l.x,y:l.y},{x:r.x,y:r.y},c,d];
   }
  }
  return result;
+}
+
+const samples=[];
+export function reportRow({index,w,h,points,diagnostic},marks){
+ const target=restoreMarks(marks,w,h);
+ const deviation=q=>q?cornerError(target,q):null;
+ return {index,w,h,method:points?diagnostic.method:diagnostic.options?'review':'none',
+  error:deviation(points),routes:Object.fromEntries(Object.entries(diagnostic.routes||{}).map(([key,q])=>[key,deviation(q)])),
+  ends:diagnostic.ends||[]};
+}
+async function exportReport(el){
+ const list=samples.filter(s=>references.has(s.id));
+ const info=el('mark-info');
+ if(!list.length){info.textContent='Carregue as fotos e importe os cantos primeiro.';return;}
+ const buttons=['diagnose','batch','marks-in'].map(el);
+ buttons.forEach(b=>b.disabled=true);
+ const rows=[];
+ try{
+  for(const sample of list){
+   info.textContent='Comparando resoluções · '+(rows.length+1)+'/'+list.length;
+   const marks=references.get(sample.id);
+   const row=reportRow(sample,marks);
+   row.scales=[];
+   const img=await createImageBitmap(sample.file);
+   try{
+    for(const side of [960,480]){
+     if(Math.max(sample.w,sample.h)<=side)continue;
+     await new Promise(done=>setTimeout(done,0));
+     const canvas=document.createElement('canvas'),scale=side/Math.max(img.width,img.height);
+     const w=canvas.width=Math.round(img.width*scale),h=canvas.height=Math.round(img.height*scale);
+     const ctx=canvas.getContext('2d');
+     ctx.drawImage(img,0,0,w,h);
+     const diagnostic={},points=detectCoverCorners(ctx.getImageData(0,0,w,h),diagnostic);
+     row.scales.push(reportRow({w,h,points,diagnostic},marks));
+     canvas.width=0;
+    }
+   }finally{img.close();}
+   rows.push(row);
+  }
+  const data=JSON.stringify({version:1,rows},(_,v)=>typeof v==='number'?Number(v.toFixed(4)):v);
+  const link=document.createElement('a');
+  link.href=URL.createObjectURL(new Blob([data],{type:'application/json'}));
+  link.download='bie-diagnostico.json';link.click();setTimeout(()=>URL.revokeObjectURL(link.href),5000);
+  info.textContent=rows.length+' fotos comparadas. Diagnóstico gerado.';
+ }catch{info.textContent='Falha ao gerar diagnóstico. Confira os arquivos locais.';}
+ finally{buttons.forEach(b=>b.disabled=false);}
 }
