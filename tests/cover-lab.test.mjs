@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {reportRow,checkLateralEdges,runBatch,setupMarks,restoreMarks,markLabel,cornerError,validMarks,compareOutlines,outlineProposal,checkUpperEdge,contrastCorners,detectCoverCorners,rectifyPixels,reviewPair} from '../cover-lab.js';
+import {detectPreview,reportRow,checkLateralEdges,runBatch,setupMarks,restoreMarks,markLabel,cornerError,validMarks,compareOutlines,outlineProposal,checkUpperEdge,contrastCorners,detectCoverCorners,rectifyPixels,reviewPair} from '../cover-lab.js';
 const data=Uint8ClampedArray.from({length:64*64*4},(_,i)=>i%4===0?(i/4)%64:i%4===1?Math.floor(i/256):255);
 const source={data,width:64,height:64};
 const q=[{x:10,y:5},{x:52,y:8},{x:58,y:60},{x:3,y:58}];
@@ -274,4 +274,24 @@ test('trace reports each end without requiring marks',()=>{
  checkLateralEdges(src,box(25,120,275,280),diagnostic);
  assert.equal(diagnostic.ends.length,2);
  assert.ok(diagnostic.ends.every(e=>e.stage));
+});
+
+test('960px second pass maps corners back to original pixels',()=>{
+ const q=box(40,50,470,890);
+ const ctx={drawImage(){},getImageData(){return {width:720,height:960}}};
+ const canvas={ownerDocument:{createElement:()=>({getContext:()=>ctx})}};
+ const log={};
+ const out=detectPreview(canvas,{width:1440,height:1920},log,f=>f.height===960?q:null);
+ assert.equal(out[0].x,80.5);
+ assert.equal(log.method,'960 px · conferir');
+});
+test('secondary resolution cannot override an ambiguity or an existing result',()=>{
+ const frame={width:1200,height:1500},q=box(30,40,900,1400);
+ assert.equal(detectPreview(null,frame,{},()=>q),q);
+ assert.equal(detectPreview(null,frame,{options:[q]},()=>null),null);
+});
+test('recover a tapered stripe with one common corner',()=>{
+ const frame=scene((x,y)=>x>=30&&x<=224+(y-110)*.20&&y>=110&&y<=280);
+ const q=checkLateralEdges(frame,box(30,110,224,280));
+ assert.ok(Math.abs(q[1].x-224)<4&&Math.abs(q[2].x-258)<5);
 });
