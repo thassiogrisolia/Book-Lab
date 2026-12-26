@@ -65,7 +65,22 @@ export function startLab(){
     const r=rectifyCover(globalThis.cv,photo);
     if(r.canvas){crop.width=r.width;crop.height=r.height;crop.getContext('2d').drawImage(r.canvas,0,0);ready();return;}
    }
-   status('Clique nos quatro cantos da capa na foto.');
+   const frame=photo.getContext('2d').getImageData(0,0,photo.width,photo.height);
+   const auto=detectCoverCorners(frame);
+   if(auto){
+    const p=rectifyPixels(frame,auto);
+    crop.width=p.width;crop.height=p.height;
+    crop.getContext('2d').putImageData(new ImageData(p.pixels,p.width,p.height),0,0);
+    points=auto;
+    for(const point of points){
+     const dot=document.createElement('i');
+     dot.style.left=100*point.x/photo.width+'%';dot.style.top=100*point.y/photo.height+'%';
+     el('marks').append(dot);
+    }
+    ready();status('Recorte automático sugerido. Confira os cantos ou clique na foto para refazer.');
+    return;
+   }
+   status('Contorno incerto. Clique nos quatro cantos da capa na foto.');
   }catch(e){status(e.message+' Se a foto estiver visível, marque os quatro cantos.');}
  }
  el('source').onchange=e=>read(e.target,photo);
@@ -94,4 +109,59 @@ export function startLab(){
  }
  checks.forEach(x=>x.onchange=validate);
  el('save').onclick=()=>{validate();if(el('save').disabled)return;const a=document.createElement('a');a.href=art.toDataURL();a.download='capa-reconstruida.png';a.click();};
+}
+
+// Local proposal only. Fit four long edges across the central scanlines.
+// A missing edge, clipped corner or competing frame requires manual input.
+export function detectCoverCorners({width:w,height:h,data}){
+ if(!Number.isInteger(w)||!Number.isInteger(h)||Math.min(w,h)<96||data?.length!==w*h*4)return null;
+ function side(vertical,reverse){
+  const length=vertical?w:h,span=vertical?h:w;
+  const step=Math.max(1,Math.round(length/520)),tol=Math.max(2,length*.008);
+  const lines=[];
+  for(let i=0;i<31;i++){
+   const t=Math.round(span*(.24+.52*i/30));
+   const offset=x=>4*(vertical?t*w+x:x*w+t);
+   const peaks=[];
+   for(let j=step+1;j<length*.39;j+=step){
+    const x=reverse?length-1-j:j;
+    const a=offset(x-step),b=offset(x+step);
+    const strength=Math.max(...[0,1,2].map(k=>Math.abs(data[a+k]-data[b+k])));
+    if(strength>=28)peaks.push({x,strength});
+   }
+   const keep=[];
+   for(const p of peaks.sort((a,b)=>b.strength-a.strength)){
+    if(keep.every(q=>Math.abs(q.x-p.x)>tol))keep.push(p);
+    if(keep.length===5)break;
+   }
+   lines.push({t,keep});
+  }
+  const fits=[];
+  for(let i=0;i<10;i+=2)for(let j=21;j<31;j+=2){
+   for(const a of lines[i].keep)for(const b of lines[j].keep){
+    const slope=(b.x-a.x)/(lines[j].t-lines[i].t);
+    if(Math.abs(slope)>.42)continue;
+    const intercept=a.x-slope*lines[i].t;
+    let score=0,hits=0;
+    for(const row of lines){
+     const peak=row.keep.find(p=>Math.abs(p.x-(slope*row.t+intercept))<=tol);
+     if(peak){hits++;score+=1+Math.min(peak.strength,120)/240;}
+    }
+    if(hits>=21)fits.push({slope,intercept,score,mid:slope*span/2+intercept});
+   }
+  }
+  const best=fits.sort((a,b)=>b.score-a.score)[0];
+  if(!best||fits.some(f=>f.score>=best.score*.94&&Math.abs(f.mid-best.mid)>tol*3))return null;
+  return best;
+ }
+ const l=side(true,false),r=side(true,true),t=side(false,false),b=side(false,true);
+ if(!l||!r||!t||!b)return null;
+ function cross(v,u){
+  const x=(v.intercept+v.slope*u.intercept)/(1-v.slope*u.slope);
+  return {x,y:u.slope*x+u.intercept};
+ }
+ const points=[cross(l,t),cross(r,t),cross(r,b),cross(l,b)];
+ if(points.some(p=>p.x<1||p.y<1||p.x>=w-1||p.y>=h-1))return null;
+ const area=points.reduce((s,p,i)=>{const q=points[(i+1)%4];return s+p.x*q.y-p.y*q.x;},0)/2;
+ return area>=w*h*.25&&area<=w*h*.98?orderCorners(points):null;
 }
