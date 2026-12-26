@@ -45,3 +45,24 @@ test('partly occluded edge retains enough support',()=>{
  const corners=detectCoverCorners(scene((x,y)=>x>30&&x<270&&y>40&&y<360&&!(x<50&&y>175&&y<220)));
  assert.equal(corners?.length,4);
 });
+
+function stripedBackground(top,light=132){
+ const src=scene(()=>false);
+ for(let y=0;y<400;y++)for(let x=0;x<300;x++){
+  const i=(y*300+x)*4;
+  const base=y<20?5:light;
+  const cover=x>=25&&x<=265&&y>=top(x)&&y<=365;
+  src.data.set(cover?[180,145,48,255]:[base,base,base,255],i);
+ }
+ return src;
+}
+test('oblique top wins over a strong horizontal background seam',()=>{
+ const corners=detectCoverCorners(stripedBackground(x=>40-.075*x));
+ assert.ok(corners);
+ assert.ok(Math.abs(corners[0].y-38)<4);
+ assert.ok(Math.abs(corners[1].y-20)<4);
+});
+test('ambiguous bright seam can defer to manual review',()=>{
+ const q=detectCoverCorners(stripedBackground(x=>40-.075*x,195));
+ assert.ok(!q||Math.abs(q[0].y-38)<4);
+});
