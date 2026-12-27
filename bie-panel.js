@@ -27,7 +27,7 @@ export function proposalRows(report) {
     }));
 }
 
-export function buildBiePanel({readRecord,active,review=reviewBibliography}) {
+export function buildBiePanel({readRecord,active,review=reviewBibliography,onReport=null}) {
     const el=(tag,cls,text)=>{
         const e=document.createElement(tag);
         if(cls)e.className=cls;
@@ -94,6 +94,7 @@ export function buildBiePanel({readRecord,active,review=reviewBibliography}) {
             if(controller!==request||!active())return;
 
             const assessment=report.assessment;
+            if(typeof onReport==='function')onReport(report);
             const proposed=proposalRows(report).filter(
                 row=>row.decision?.state==='propose'
             );

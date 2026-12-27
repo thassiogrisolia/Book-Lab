@@ -23,7 +23,7 @@
       <p id="auth-status" class="auth-status">Verificando autenticação Google.</p>
       <p id="auth-error" class="auth-error" role="alert" hidden></p>
     </div>
-    <p class="auth-footer">Book Lab · v0.7.11 · Desenvolvido por thassio grisólia</p>
+    <p class="auth-footer">Book Lab · v0.8.0 · Desenvolvido por thassio grisólia</p>
   </section>
   <div id="app" class="app-shell" hidden>
     <header class="masthead">
@@ -33,7 +33,7 @@
           <div class="brand-separator" aria-hidden="true"></div>
           <a class="brand" href="./" aria-label="Book Lab, início">
             <img src="favicon.svg" alt="" width="46" height="46">
-            <span class="brand-wordmark">Book <strong>Lab</strong><small style="display:block;font:600 10px/1.15 system-ui;letter-spacing:.06em;color:var(--muted)">v0.7.11</small></span>
+            <span class="brand-wordmark">Book <strong>Lab</strong><small style="display:block;font:600 10px/1.15 system-ui;letter-spacing:.06em;color:var(--muted)">v0.8.0</small></span>
           </a>
         </div>
         <div class="header-actions" aria-label="Ferramentas do acervo">
@@ -86,6 +86,7 @@
             <button id="tab-catalog" data-view="catalog" role="tab" aria-selected="false" aria-controls="view-catalog" type="button"><span class="nav-icon grid-icon" aria-hidden="true"></span> Catálogo</button>
             <button id="tab-shelves" data-view="shelves" role="tab" aria-selected="false" aria-controls="view-shelves" type="button"><span class="nav-icon shelf-icon" aria-hidden="true"></span> Prateleiras</button>
             <button id="tab-pending" data-view="pending" role="tab" aria-selected="false" aria-controls="view-pending" type="button"><span class="nav-icon dot-icon" aria-hidden="true"></span> Revisão</button>
+            <button id="tab-bie" data-view="bie" role="tab" aria-selected="false" aria-controls="view-bie" type="button"><span class="nav-icon dot-icon" aria-hidden="true"></span> BIE</button>
             <button id="tab-trash" data-view="trash" role="tab" aria-selected="false" aria-controls="view-trash" type="button">Lixeira <span id="trash-count" class="trash-count">0</span></button>
           </nav>
           <div class="results-counter"><span id="visible-count" aria-live="polite">0</span><span> fichas exibidas</span></div>
@@ -110,6 +111,8 @@
               <label for="filter-loan">Empréstimo<select id="filter-loan"><option value="">Todos</option></select></label>
               <label for="filter-edition">Situação da edição<select id="filter-edition"><option value="">Todas</option></select></label>
               <label for="filter-universe">Universo / saga<select id="filter-universe"><option value="">Todos</option></select></label>
+              <label for="filter-reading">Leitura<select id="filter-reading"><option value="">Todas</option></select></label>
+              <label for="filter-rarity">Raridade<select id="filter-rarity"><option value="">Todas</option></select></label>
               <label for="filter-theme">Tema / gênero<select id="filter-theme"><option value="">Todos</option></select></label>
               <label for="filter-subject">Assunto da ficha catalográfica<select id="filter-subject"><option value="">Todos</option></select></label>
               <label for="filter-review-kind">Fila de revisão<select id="filter-review-kind"><option value="">Todas</option></select></label>
@@ -139,6 +142,7 @@
             <div class="room-display-actions">
               <label class="room-toggle"><input id="room-gaps" type="checkbox" checked> Mostrar lacunas</label>
               <label class="room-toggle"><input id="room-optional" type="checkbox"> Expansões opcionais</label>
+              <button id="btn-raritatum" type="button" class="button button-outline" aria-pressed="false">Camera Raritatum</button>
               <button id="room-perspective" type="button" class="button button-outline" aria-pressed="true">Modo 3D</button>
             </div>
           </div>
@@ -153,6 +157,7 @@
           </div>
           <p id="room-note" class="room-note">Lombadas ilustrativas. Selecione um exemplar para ver a capa disponível e os dados registrados.</p>
         </section>
+        <section id="view-bie" class="view-panel" role="tabpanel" aria-labelledby="tab-bie" hidden><div id="bie-workspace"></div></section>
         <section id="view-trash" class="view-panel" role="tabpanel" aria-labelledby="tab-trash" hidden>
           <p class="field-help">Os exemplares na lixeira não aparecem no acervo. Restaure-os quando necessário. A lixeira acompanha o backup JSON e a sincronização privada.</p>
           <div id="trash-list" class="trash-list"></div>
@@ -165,7 +170,7 @@
     </main>
 
     <footer class="site-footer">
-      <span>Book Lab · v0.7.11</span>
+      <span>Book Lab · v0.8.0</span>
       <span>Desenvolvido por thassio grisólia</span>
     </footer>
   </div>

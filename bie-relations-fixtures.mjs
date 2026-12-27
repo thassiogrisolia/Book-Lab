@@ -2,7 +2,7 @@ export function exampleRelations(asOf=new Date().toISOString().slice(0,10)){
  const node=(id,type,label,more={})=>({id,type,label,verified:true,...more});
  const link=(type,from,to)=>({type,from,to,verified:true,reference:'SIMULAÇÃO'});
  const evidence=(id,type,from,to,sourceFamily)=>({id,type,from,to,sourceFamily,kind:'catalog',source:'Fonte fictícia',reference:'SIMULAÇÃO',finding:'Relação expressamente descrita no exemplo.',observedAt:asOf,stance:'support',verified:true});
- return {asOf,inventoryComplete:true,nodes:[
+ return {simulation:true,asOf,inventoryComplete:true,nodes:[
   node('w1','work','A Torre de Vidro'),node('w2','work','O Jardim Cinzento'),node('c','collection','Crônicas de Exemplo'),
   node('e1','edition','A Torre de Vidro — edição A',{isbn:'9780306406157'}),node('e2','edition','Registro B — mesma edição a conferir',{isbn:'9780306406157'}),
   node('x1','exemplar','Exemplar 1',{ownership:'owned',ownershipVerified:true}),node('x2','exemplar','Exemplar 2',{ownership:'on-loan',ownershipVerified:true})

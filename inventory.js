@@ -8,11 +8,12 @@ export const scanPending=b=>!['Conferido no exemplar','Sem ficha catalográfica'
 export function ocrCandidates(text){
   const rows=String(text||'').split(/\r?\n/).map(s=>s.trim()).filter(Boolean),out={};
   const one=(regex)=>rows.map(line=>line.match(regex)?.[1]?.trim()).find(Boolean)||'';
-  const isbn=one(/^ISBN(?:[- ]?(?:10|13))?\s*[:：]?\s*([0-9IXx][0-9IXx .-]{7,24})\b/i);
+  const isbn=one(/^ISBN(?:[- ]?(?:10|13))?\s*[:：]?\s*([0-9IiOoLlXx][0-9IiOoLlXx .-]{7,24})\b/i);
   if(isbn){
     out['edition.isbnReference']=isbn;
-    if(/^[\dXx .-]+$/.test(isbn)){
-      const n=normalizeISBN(isbn);if(n.valid){if(n.isbn10)out['edition.isbn10']=n.isbn10;if(n.isbn13)out['edition.isbn13']=n.isbn13;}
+    if(/^[\dIiOoLlXx .-]+$/.test(isbn)){
+      // OCR values remain candidates; the reference retains the original text.
+      const n=normalizeISBN(isbn.replace(/[IiLl]/g,'1').replace(/[Oo]/g,'0'));if(n.valid){if(n.isbn10)out['edition.isbn10']=n.isbn10;if(n.isbn13)out['edition.isbn13']=n.isbn13;}
     }
   }
   for(const [path,regex]of [
