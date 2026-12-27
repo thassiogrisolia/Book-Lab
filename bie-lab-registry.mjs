@@ -40,6 +40,12 @@ export const LAB_MODULES=Object.freeze([
     "title": "Classification",
     "href": "bie-classification.html",
     "description": "CDD, CDU, assuntos, gêneros, coleções e organização de prateleiras."
+  },
+  {
+    "id": "relations",
+    "title": "Relations",
+    "href": "bie-relations.html",
+    "description": "Vínculos bibliográficos, exemplares e lacunas documentadas de coleções."
   }
 ].map(Object.freeze));
 export const LAB_ASSETS=Object.freeze([
@@ -78,7 +84,11 @@ export const LAB_ASSETS=Object.freeze([
   "bie-rarity.mjs",
   "bie-classification.html",
   "bie-classification-ui.js",
-  "bie-classification.mjs"
+  "bie-classification.mjs",
+  "bie-relations.html",
+  "bie-relations-ui.js",
+  "bie-relations.mjs",
+  "bie-relations-fixtures.mjs"
 ]);
 export function resolveLabAsset(pathname){
     if(pathname==='/')return 'bie-lab.html';

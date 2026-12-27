@@ -1,0 +1,13 @@
+<!doctype html>
+<html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; base-uri 'none'; form-action 'none'">
+<title>Relations | BIE Lab</title><link rel="stylesheet" href="./bie-lab.css"><script type="module" src="./bie-relations-ui.js"></script></head>
+<body><main><a href="./bie-lab.html">← BIE Lab</a><header class="hero"><small>BOOK LAB / ENSAIO</small><h1>BIE Relations</h1><p>Obras, expressões, edições, exemplares e coleções conectados por evidências.</p></header>
+<section class="controls"><h2>Conjunto de avaliação</h2><p class="field-help">Carregue o exemplo fictício ou importe/edite o JSON de relações. Os dados ficam nesta página, sem gravação no acervo.</p>
+<button id="example" type="button">Carregar exemplo fictício</button><button id="clear" type="button">Limpar</button><label>Importar JSON<input id="file" type="file" accept="application/json,.json"></label>
+<label>Dados de avaliação<textarea id="input" rows="14" spellcheck="false"></textarea></label><p id="demo" hidden>Simulação — não é um registro bibliográfico real.</p>
+<details><summary>Estrutura de entrada</summary><p>nodes: objetos com id, type, label e verified; edições podem conter isbn; exemplares contêm ownership (owned, on-loan, not-owned, unknown) e ownershipVerified.</p><p>existing: relações já registradas com type, from, to, verified e reference.</p><p>evidence: relações documentadas com id, type, from, to, sourceFamily, kind, source, reference, finding, observedAt, stance e verified.</p><p>manifests: lista de volumes documentada, com id, collectionId, source, reference, observedAt, verified, complete e slots (id, workId). inventoryComplete deve ser confirmado somente com inventário conferido.</p><p id="types"></p></details></section>
+<button id="evaluate" type="button">Avaliar relações</button><button id="export" type="button" disabled>Exportar relatório JSON</button><p id="status" aria-live="polite"></p>
+<section id="result" hidden><h2>Resumo</h2><div id="metrics" class="grid"></div><h2>Vínculos registrados</h2><div id="graph"></div><h2>Decisões e conflitos</h2><div id="decisions"></div><h2>Possíveis duplicidades</h2><div id="duplicates"></div><h2>Coleções e lacunas</h2><div id="collections"></div><h2>Alertas de evidência e inventário</h2><div id="issues"></div></section>
+<aside>Não mescla registros, não deduz volumes a partir de numeração sequencial e não considera livros emprestados como faltantes. Nenhuma alteração automática.</aside>
+</main></body></html>
