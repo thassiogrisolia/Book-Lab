@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; base-uri 'none'; form-action 'none'">
+<title>Classification | BIE Lab</title><link rel="stylesheet" href="./bie-lab.css"><script type="module" src="./bie-classification-ui.js"></script></head>
+<body><main><a href="./bie-lab.html">← BIE Lab</a>
+<header class="hero"><small>BOOK LAB / ENSAIO</small><h1>BIE Classification</h1><p>Classificações documentadas, assuntos e organização de prateleiras.</p></header>
+<section class="controls"><h2>Identidade bibliográfica</h2><div class="form-grid">
+<label>Identificador da obra<input id="workId" maxlength="240"></label><label>Identificador da edição (ISBN ou ID)<input id="editionId" maxlength="240"></label></div>
+<label class="check"><input type="checkbox" id="workVerified"> Obra conferida</label><label class="check"><input type="checkbox" id="editionVerified"> Edição conferida</label>
+<label>Data da avaliação<input type="date" id="asOf"></label>
+<h2>Classificação existente</h2><p class="field-help">Os valores já registrados serão preservados, mesmo quando houver evidência divergente. Separe múltiplos assuntos e gêneros por ponto e vírgula.</p><div id="current" class="form-grid"></div></section>
+<section class="controls"><h2>Evidências</h2><p class="field-help">Registre a classificação explícita da fonte, não uma interpretação de palavras do título. As famílias representam a origem, não o portal intermediário.</p>
+<div id="evidence"></div><button type="button" id="add">Adicionar evidência</button><button type="button" id="example">Carregar exemplo fictício</button><button type="button" id="clear">Limpar ensaio</button><p id="demo" hidden>Modo de exemplo: o relatório será marcado como simulação.</p></section>
+<button type="button" id="evaluate">Avaliar classificação</button><button type="button" id="export" disabled>Exportar relatório JSON</button><p id="status" aria-live="polite"></p>
+<section id="result" hidden><h2>Decisões por campo</h2><div id="decisions"></div><h2>Sugestões de prateleiras</h2><div id="shelves"></div><h2>Evidências excluídas</h2><div id="excluded"></div></section>
+<aside>Ensaio sem comunicação externa, gravação no acervo ou preenchimento automático de CDD/CDU. Subassuntos e prateleiras são propostas experimentais.</aside>
+</main></body></html>

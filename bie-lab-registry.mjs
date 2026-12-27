@@ -34,6 +34,12 @@ export const LAB_MODULES=Object.freeze([
     "title": "Rarity",
     "href": "bie-rarity.html",
     "description": "Classificação por edição e singularidade do exemplar."
+  },
+  {
+    "id": "classification",
+    "title": "Classification",
+    "href": "bie-classification.html",
+    "description": "CDD, CDU, assuntos, gêneros, coleções e organização de prateleiras."
   }
 ].map(Object.freeze));
 export const LAB_ASSETS=Object.freeze([
@@ -69,7 +75,10 @@ export const LAB_ASSETS=Object.freeze([
   "bie-cover-validation.mjs",
   "bie-rarity.html",
   "bie-rarity-ui.js",
-  "bie-rarity.mjs"
+  "bie-rarity.mjs",
+  "bie-classification.html",
+  "bie-classification-ui.js",
+  "bie-classification.mjs"
 ]);
 export function resolveLabAsset(pathname){
     if(pathname==='/')return 'bie-lab.html';
