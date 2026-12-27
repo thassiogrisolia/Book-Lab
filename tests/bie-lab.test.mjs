@@ -5,9 +5,9 @@ import {LAB_MODULES,LAB_ASSETS,resolveLabAsset} from '../bie-lab-registry.mjs';
 import {SAMPLE_RECORD,simulateBibliography} from '../bie-search-fixtures.mjs';
 import {reviewBibliography} from '../bie-search.mjs';
 test('Lab registry has unique and existing module links and assets',async()=>{
-    assert.equal(LAB_MODULES.length,8);
-    assert.equal(new Set(LAB_MODULES.map(x=>x.id)).size,8);
-    assert.equal(new Set(LAB_MODULES.map(x=>x.href)).size,8);
+    assert.equal(LAB_MODULES.length,9);
+    assert.equal(new Set(LAB_MODULES.map(x=>x.id)).size,9);
+    assert.equal(new Set(LAB_MODULES.map(x=>x.href)).size,9);
     for(const asset of LAB_ASSETS)await access(new URL('../'+asset,import.meta.url));
     for(const mod of LAB_MODULES){
         assert.ok(LAB_ASSETS.includes(mod.href));

@@ -1,0 +1,15 @@
+<!doctype html>
+<html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; base-uri 'none'; form-action 'none'">
+<title>Integrity | BIE Lab</title><link rel="stylesheet" href="./bie-lab.css"><script type="module" src="./bie-integrity-ui.js"></script></head>
+<body><main><a href="./bie-lab.html">← BIE Lab</a><header class="hero"><small>BOOK LAB / ENSAIO</small><h1>BIE Integrity</h1><p>Auditoria do acervo e fila de revisão por prioridade.</p></header>
+<section class="controls"><h2>Dados locais</h2><p class="field-help">Selecione o backup JSON do Book Lab. O conteúdo é lido somente neste navegador; fotos, notas e dados de empréstimos não são copiados ao relatório.</p>
+<label>Backup do Book Lab ou array de fichas JSON<input id="books" type="file" accept=".json,application/json"></label><p id="book-status" class="field-help">Nenhum arquivo carregado.</p>
+<label>Relatórios BIE opcionais (array JSON)<input id="reports" type="file" accept=".json,application/json"></label><p id="report-status" class="field-help">Nenhum relatório carregado.</p>
+<details><summary>Formato dos relatórios opcionais</summary><p>Cada entrada contém kind, report e recordId opcional (vínculo declarado manualmente). Tipos: search, classification, relations, rarity, cover, cover-validation, dataset. O relatório pode estar desatualizado; a auditoria não o transforma em evidência confirmada.</p></details>
+<label class="check"><input type="checkbox" id="trash"> Incluir fichas na lixeira</label>
+<button id="example" type="button">Carregar exemplo fictício</button><button id="clear" type="button">Limpar dados</button><p id="demo" hidden>Simulação — dados integralmente fictícios.</p></section>
+<button id="audit" type="button" disabled>Auditar</button><button id="export" type="button" disabled>Exportar relatório JSON</button><p id="status" aria-live="polite"></p>
+<section id="result" hidden><h2>Prioridades</h2><div id="metrics" class="grid"></div><p id="scope" class="field-help"></p><h2>Fila de revisão</h2><div class="form-grid"><label>Prioridade<select id="priority"><option value="">Todas</option><option value="critical">Crítica</option><option value="high">Alta</option><option value="medium">Média</option><option value="low">Baixa</option></select></label><label>Categoria<select id="category"><option value="">Todas</option></select></label><label>Buscar ficha ou alerta<input id="query"></label></div><p id="match" aria-live="polite"></p><div id="queue"></div><button id="more" type="button" hidden>Mostrar mais</button></section>
+<aside>Uma fila sem alertas não certifica a exatidão bibliográfica. A auditoria não consulta fontes, não compara imagens visualmente e não modifica fichas.</aside>
+</main></body></html>

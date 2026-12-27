@@ -46,6 +46,12 @@ export const LAB_MODULES=Object.freeze([
     "title": "Relations",
     "href": "bie-relations.html",
     "description": "Vínculos bibliográficos, exemplares e lacunas documentadas de coleções."
+  },
+  {
+    "id": "integrity",
+    "title": "Integrity",
+    "href": "bie-integrity.html",
+    "description": "Auditoria do acervo e fila priorizada de inconsistências."
   }
 ].map(Object.freeze));
 export const LAB_ASSETS=Object.freeze([
@@ -88,7 +94,11 @@ export const LAB_ASSETS=Object.freeze([
   "bie-relations.html",
   "bie-relations-ui.js",
   "bie-relations.mjs",
-  "bie-relations-fixtures.mjs"
+  "bie-relations-fixtures.mjs",
+  "bie-integrity.html",
+  "bie-integrity-ui.js",
+  "bie-integrity.mjs",
+  "bie-integrity-fixtures.mjs"
 ]);
 export function resolveLabAsset(pathname){
     if(pathname==='/')return 'bie-lab.html';
